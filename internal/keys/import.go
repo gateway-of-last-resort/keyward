@@ -67,36 +67,17 @@ func ImportKey(destDir, srcPath string, opts ImportOptions) (Key, error) {
 		}
 	}
 
-	f, err := openKeyFile(destPriv, opts.Overwrite, 0600)
-	if err != nil {
-		if errors.Is(err, os.ErrExist) {
-			return Key{}, fmt.Errorf("%w: %s", ErrKeyAlreadyExists, destPriv)
+	if err := writeKeyPair(destPriv, data, destPub, pubData, opts.Overwrite); err != nil {
+		var pathErr *os.PathError
+		if errors.Is(err, os.ErrExist) && errors.As(err, &pathErr) {
+			return Key{}, fmt.Errorf("%w: %s", ErrKeyAlreadyExists, pathErr.Path)
 		}
 		return Key{}, fmt.Errorf("%w: %w", ErrImportFailed, err)
 	}
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
-		_ = os.Remove(destPriv)
-		return Key{}, fmt.Errorf("%w: %w", ErrImportFailed, err)
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		_ = os.Remove(destPriv)
-		return Key{}, fmt.Errorf("%w: %w", ErrImportFailed, err)
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(destPriv)
-		return Key{}, fmt.Errorf("%w: %w", ErrImportFailed, err)
-	}
-
-	if pubData != nil {
-		err = writePublicFile(destPub, pubData, opts.Overwrite)
-	} else if rmErr := os.Remove(destPub); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
-		err = fmt.Errorf("%w: %w", ErrImportFailed, rmErr)
-	}
-	if err != nil {
-		_ = os.Remove(destPriv)
-		return Key{}, err
+	if pubData == nil {
+		if err := os.Remove(destPub); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return Key{}, fmt.Errorf("%w: %w", ErrImportFailed, err)
+		}
 	}
 
 	// Re-parse destDir so the returned Key carries fingerprint, bit size, etc.
@@ -158,29 +139,4 @@ func publicKeyFor(srcPath string, rawKey any, protected bool) ([]byte, error) {
 		return nil, nil // unusual key type; skip .pub rather than fail the import
 	}
 	return ssh.MarshalAuthorizedKey(signer.PublicKey()), nil
-}
-
-func writePublicFile(destPub string, data []byte, overwrite bool) error {
-	f, err := openKeyFile(destPub, overwrite, 0644)
-	if err != nil {
-		if errors.Is(err, os.ErrExist) {
-			return fmt.Errorf("%w: %s", ErrKeyAlreadyExists, destPub)
-		}
-		return fmt.Errorf("%w: %w", ErrImportFailed, err)
-	}
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
-		_ = os.Remove(destPub)
-		return fmt.Errorf("%w: %w", ErrImportFailed, err)
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		_ = os.Remove(destPub)
-		return fmt.Errorf("%w: %w", ErrImportFailed, err)
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(destPub)
-		return fmt.Errorf("%w: %w", ErrImportFailed, err)
-	}
-	return nil
 }

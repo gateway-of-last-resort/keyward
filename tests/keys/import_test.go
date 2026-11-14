@@ -247,3 +247,47 @@ func TestImportKey_ForceResetsMode(t *testing.T) {
 		t.Errorf("imported key mode = %04o, want 0600", got)
 	}
 }
+
+// A forced import that cannot install the public half must leave the key it
+// was about to replace in place. It used to truncate the private file first and
+// delete it when the .pub write failed, losing both keys.
+func TestImportKey_ForceFailureKeepsExistingKey(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating symlinks needs elevated rights on Windows")
+	}
+	dest := t.TempDir()
+	if _, err := keys.ImportKey(dest, makeSourceKey(t, "id_work"), keys.ImportOptions{}); err != nil {
+		t.Fatalf("first import: %v", err)
+	}
+	destPriv := filepath.Join(dest, "id_work")
+	before, err := os.ReadFile(destPriv)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A symlink where the .pub goes is refused, which fails the second import
+	// after its private half is ready.
+	destPub := destPriv + ".pub"
+	mustRemove(t, destPub)
+	if err := os.Symlink(filepath.Join(t.TempDir(), "elsewhere"), destPub); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := keys.ImportKey(dest, makeSourceKey(t, "id_work"), keys.ImportOptions{Overwrite: true}); err == nil {
+		t.Fatal("import over a symlinked .pub should fail")
+	}
+
+	after, err := os.ReadFile(destPriv)
+	if err != nil {
+		t.Fatalf("existing private key is gone: %v", err)
+	}
+	if string(after) != string(before) {
+		t.Error("existing private key was replaced by a failed import")
+	}
+	entries, _ := os.ReadDir(dest)
+	for _, e := range entries {
+		if e.Name() != "id_work" && e.Name() != "id_work.pub" {
+			t.Errorf("leftover file after a failed import: %s", e.Name())
+		}
+	}
+}
