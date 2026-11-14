@@ -46,7 +46,7 @@ func TestSave_PruneFailureIsNotASaveFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config.SetParam(&c.Blocks[0], "User", []string{"new"})
+	setParam(&c.Blocks[0], "User", "new")
 	c.Modified = true
 
 	err = config.Save(&c)

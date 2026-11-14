@@ -38,7 +38,7 @@ func TestSave_WritesThroughSymlink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config.SetParam(&c.Blocks[0], "User", []string{"new"})
+	setParam(&c.Blocks[0], "User", "new")
 	c.Modified = true
 	if err := config.Save(&c); err != nil {
 		t.Fatalf("Save: %v", err)
@@ -136,7 +136,7 @@ func TestSave_SameSecondKeepsHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, v := range []string{"v2", "v3"} {
-		config.SetParam(&c.Blocks[0], "User", []string{v})
+		setParam(&c.Blocks[0], "User", v)
 		c.Modified = true
 		if err := config.Save(&c); err != nil {
 			t.Fatalf("Save %s: %v", v, err)

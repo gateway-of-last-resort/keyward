@@ -5,26 +5,6 @@ import (
 	"strings"
 )
 
-func serializeBlock(b *Block) string {
-	var sb strings.Builder
-	for _, token := range b.Tokens {
-		sb.WriteString(token.Raw)
-		sb.WriteString("\n")
-	}
-	return sb.String()
-}
-
-// FindBlock returns a pointer to the block whose pattern matches exactly
-// (case-sensitive, per OpenSSH), or nil.
-func FindBlock(c *Config, pattern string) *Block {
-	for i := range c.Blocks {
-		if c.Blocks[i].Pattern == pattern {
-			return &c.Blocks[i]
-		}
-	}
-	return nil
-}
-
 // AddBlock appends a new Host block with the given pattern and sets Modified.
 func AddBlock(c *Config, pattern string) {
 	pattern = sanitize(pattern)
@@ -132,46 +112,4 @@ func Search(c *Config, query string) []*Block {
 
 	}
 	return found
-}
-
-// Reset restores c to the state captured in c.Original without re-reading the file.
-func Reset(c *Config) {
-	fresh := ParseBytes(c.Path, c.Original)
-	*c = fresh
-}
-
-// TODO: improve to a line-by-line diff with --- / +++ format,
-// currently only tracks added, removed and modified blocks by pattern
-
-// Diff returns a list of added/modified/removed block patterns relative to c.Original.
-func Diff(c *Config) []string {
-	original := ParseBytes(c.Path, c.Original)
-
-	originalMap := make(map[string]string, len(original.Blocks))
-	for i := range original.Blocks {
-		originalMap[original.Blocks[i].Pattern] = serializeBlock(&original.Blocks[i])
-	}
-
-	currentMap := make(map[string]string, len(c.Blocks))
-	for i := range c.Blocks {
-		currentMap[c.Blocks[i].Pattern] = serializeBlock(&c.Blocks[i])
-	}
-
-	var changes []string
-
-	for pattern, current := range currentMap {
-		if orig, exists := originalMap[pattern]; !exists {
-			changes = append(changes, "added: "+pattern)
-		} else if orig != current {
-			changes = append(changes, "modified: "+pattern)
-		}
-	}
-
-	for pattern := range originalMap {
-		if _, exists := currentMap[pattern]; !exists {
-			changes = append(changes, "removed: "+pattern)
-		}
-	}
-
-	return changes
 }

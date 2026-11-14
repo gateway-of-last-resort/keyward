@@ -78,49 +78,6 @@ func TestGetParamWithLine_ReturnsLineNumbers(t *testing.T) {
 	}
 }
 
-// ── SetParam ─────────────────────────────────────────────────────────────────
-
-func TestSetParam_UpdatesExisting(t *testing.T) {
-	b := makeBlock(t, "Host srv\n    Port 22\n")
-
-	changed := config.SetParam(&b, "Port", []string{"2222"})
-	if !changed {
-		t.Error("SetParam: expected true (key existed), got false")
-	}
-
-	vals, _ := config.GetParam(&b, "Port")
-	if vals[0] != "2222" {
-		t.Errorf("Port after SetParam = %q, want 2222", vals[0])
-	}
-}
-
-func TestSetParam_ReturnsFalseWhenMissing(t *testing.T) {
-	b := makeBlock(t, "Host srv\n    User alice\n")
-
-	changed := config.SetParam(&b, "Port", []string{"443"})
-	if changed {
-		t.Error("SetParam: expected false when key does not exist")
-	}
-
-	_, ok := config.GetParam(&b, "Port")
-	if ok {
-		t.Error("SetParam should not insert a new key, use AddParam for that")
-	}
-}
-
-// TestSetParam_DeletesExcess verifies that passing fewer values removes the extras.
-func TestSetParam_DeletesExcess(t *testing.T) {
-	raw := "Host multi\n    IdentityFile ~/.ssh/a\n    IdentityFile ~/.ssh/b\n    IdentityFile ~/.ssh/c\n"
-	b := makeBlock(t, raw)
-
-	config.SetParam(&b, "IdentityFile", []string{"~/.ssh/a"})
-
-	vals, _ := config.GetParam(&b, "IdentityFile")
-	if len(vals) != 1 {
-		t.Errorf("after SetParam with 1 value, got %d IdentityFile values: %v", len(vals), vals)
-	}
-}
-
 // ── AddParam ─────────────────────────────────────────────────────────────────
 
 func TestAddParam_AppendsNew(t *testing.T) {
@@ -142,38 +99,6 @@ func TestAddParam_AllowsDuplicateKeys(t *testing.T) {
 	vals, _ := config.GetParam(&b, "IdentityFile")
 	if len(vals) != 2 {
 		t.Errorf("AddParam: expected 2 IdentityFile values, got %d", len(vals))
-	}
-}
-
-// ── RemoveParam ───────────────────────────────────────────────────────────────
-
-// TestRemoveParam_RemovesFirstOnly is a critical contract test.
-// In SSH config, IdentityFile can appear multiple times and that is valid.
-// RemoveParam must remove ONLY the first occurrence, leaving the rest intact.
-func TestRemoveParam_RemovesFirstOnly(t *testing.T) {
-	raw := "Host multi\n    IdentityFile ~/.ssh/a\n    IdentityFile ~/.ssh/b\n"
-	b := makeBlock(t, raw)
-
-	removed := config.RemoveParam(&b, "IdentityFile")
-	if !removed {
-		t.Fatal("RemoveParam: expected true, got false")
-	}
-
-	vals, ok := config.GetParam(&b, "IdentityFile")
-	if !ok {
-		t.Fatal("second IdentityFile should still exist after removing first")
-	}
-	if len(vals) != 1 || vals[0] != "~/.ssh/b" {
-		t.Errorf("after RemoveParam, remaining IdentityFile = %v, want [~/.ssh/b]", vals)
-	}
-}
-
-func TestRemoveParam_ReturnsFalseWhenMissing(t *testing.T) {
-	b := makeBlock(t, "Host srv\n    User alice\n")
-
-	removed := config.RemoveParam(&b, "Port")
-	if removed {
-		t.Error("RemoveParam: expected false for missing key, got true")
 	}
 }
 
@@ -201,52 +126,55 @@ func TestRenameHost_UpdatesPatternAndToken(t *testing.T) {
 	}
 }
 
-// ── ToggleLine ───────────────────────────────────────────────────────────────
+// ── ToggleAt ─────────────────────────────────────────────────────────────────
 
-func TestToggleLine_ParamToComment(t *testing.T) {
+// tokenIndex returns the index of the first token of type typ in b, or -1.
+func tokenIndex(b *config.Block, typ config.TokenType) int {
+	for i, tok := range b.Tokens {
+		if tok.Type == typ {
+			return i
+		}
+	}
+	return -1
+}
+
+func TestToggleAt_ParamToComment(t *testing.T) {
 	raw := "Host srv\n    Port 22\n    User alice\n"
 	c := config.ParseBytes("fake", []byte(raw))
 	b := &c.Blocks[0]
 
-	// Find the Port line number.
-	results, _ := config.GetParamWithLine(b, "Port")
-	if len(results) == 0 {
+	idx := -1
+	for i, tok := range b.Tokens {
+		if tok.Type == config.PARAM && tok.Key == "Port" {
+			idx = i
+		}
+	}
+	if idx < 0 {
 		t.Fatal("Port not found")
 	}
-	lineNum := results[0].Line
 
-	toggled := config.ToggleLine(b, lineNum)
-	if !toggled {
-		t.Fatal("ToggleLine PARAM→COMMENT: expected true")
+	if !config.ToggleAt(b, idx) {
+		t.Fatal("ToggleAt PARAM→COMMENT: expected true")
 	}
 
-	// Port should no longer be a retrievable PARAM.
 	_, ok := config.GetParam(b, "Port")
 	if ok {
 		t.Error("Port still found as PARAM after toggle to COMMENT")
 	}
 }
 
-func TestToggleLine_CommentToParam(t *testing.T) {
+func TestToggleAt_CommentToParam(t *testing.T) {
 	raw := "Host srv\n    # Port 2222\n    User alice\n"
 	c := config.ParseBytes("fake", []byte(raw))
 	b := &c.Blocks[0]
 
-	// The comment is on line 2 (1-indexed); find it by iterating tokens.
-	var commentLine int
-	for _, tok := range b.Tokens {
-		if tok.Type == config.COMMENT {
-			commentLine = tok.LineNum
-			break
-		}
-	}
-	if commentLine == 0 {
+	idx := tokenIndex(b, config.COMMENT)
+	if idx < 0 {
 		t.Fatal("no COMMENT token found in block")
 	}
 
-	toggled := config.ToggleLine(b, commentLine)
-	if !toggled {
-		t.Fatal("ToggleLine COMMENT→PARAM: expected true")
+	if !config.ToggleAt(b, idx) {
+		t.Fatal("ToggleAt COMMENT→PARAM: expected true")
 	}
 
 	vals, ok := config.GetParam(b, "Port")
@@ -258,46 +186,35 @@ func TestToggleLine_CommentToParam(t *testing.T) {
 	}
 }
 
-// TestToggleLine_InvalidComment verifies that an unparseable commented line
-// is NOT toggled and returns false — no data corruption.
-func TestToggleLine_InvalidComment_NoToggle(t *testing.T) {
+// TestToggleAt_InvalidComment_NoToggle verifies that an unparseable commented
+// line is NOT toggled and returns false, with no data corruption.
+func TestToggleAt_InvalidComment_NoToggle(t *testing.T) {
 	raw := "Host srv\n    # this is a prose comment, not a param\n    User alice\n"
 	c := config.ParseBytes("fake", []byte(raw))
 	b := &c.Blocks[0]
 
-	var commentLine int
-	for _, tok := range b.Tokens {
-		if tok.Type == config.COMMENT {
-			commentLine = tok.LineNum
-			break
-		}
-	}
-	if commentLine == 0 {
+	idx := tokenIndex(b, config.COMMENT)
+	if idx < 0 {
 		t.Fatal("no COMMENT token found")
 	}
 
-	toggled := config.ToggleLine(b, commentLine)
-	if toggled {
-		t.Error("ToggleLine should return false for non-parseable comment, got true")
+	if config.ToggleAt(b, idx) {
+		t.Error("ToggleAt should return false for non-parseable comment, got true")
 	}
 }
 
-func TestToggleLine_HostLine_ReturnsFalse(t *testing.T) {
+func TestToggleAt_HostLine_ReturnsFalse(t *testing.T) {
 	raw := "Host srv\n    User alice\n"
 	c := config.ParseBytes("fake", []byte(raw))
 	b := &c.Blocks[0]
 
-	var hostLine int
-	for _, tok := range b.Tokens {
-		if tok.Type == config.HOST {
-			hostLine = tok.LineNum
-			break
-		}
+	idx := tokenIndex(b, config.HOST)
+	if idx < 0 {
+		t.Fatal("no HOST token found")
 	}
 
-	toggled := config.ToggleLine(b, hostLine)
-	if toggled {
-		t.Error("ToggleLine on HOST token should return false")
+	if config.ToggleAt(b, idx) {
+		t.Error("ToggleAt on HOST token should return false")
 	}
 }
 
