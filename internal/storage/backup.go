@@ -348,6 +348,10 @@ func RestoreBackup(backupPath, sshDir, vaultDir string, identity age.Identity) e
 		if moved {
 			_ = os.Remove(targetPath + ".pre-restore")
 		}
+		// The audit ages keys by mtime; a restore must not make them look new.
+		if !header.ModTime.IsZero() {
+			_ = os.Chtimes(targetPath, header.ModTime, header.ModTime)
+		}
 	}
 
 	return nil

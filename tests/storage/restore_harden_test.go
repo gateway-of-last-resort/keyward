@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strconv"
 	"testing"
+	"time"
 
 	"filippo.io/age"
 	"github.com/gateway-of-last-resort/keyward/internal/storage"
@@ -285,5 +286,37 @@ func TestRestore_WritesThroughSymlink(t *testing.T) {
 	}
 	if fi, err := os.Lstat(dangling); err != nil || !fi.Mode().IsRegular() {
 		t.Errorf("dangling link was not replaced by the restored file (err %v)", err)
+	}
+}
+
+// The audit ages keys by modification time, so a restored key must keep the
+// time it was archived with.
+func TestRestore_KeepsModTime(t *testing.T) {
+	sshDir, vaultDir := t.TempDir(), t.TempDir()
+	id := newIdentity(t)
+	key := filepath.Join(sshDir, "id_ed25519")
+	if err := os.WriteFile(key, []byte("KEY"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-2 * 365 * 24 * time.Hour).Truncate(time.Second)
+	if err := os.Chtimes(key, old, old); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := storage.CreateBackup(sshDir, vaultDir, id)
+	if err != nil {
+		t.Fatalf("CreateBackup: %v", err)
+	}
+	restoreSSH := t.TempDir()
+	if err := storage.RestoreBackup(res.Path, restoreSSH, t.TempDir(), id); err != nil {
+		t.Fatalf("RestoreBackup: %v", err)
+	}
+
+	info, err := os.Stat(filepath.Join(restoreSSH, "id_ed25519"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.ModTime().Equal(old) {
+		t.Errorf("mtime = %v, want %v", info.ModTime(), old)
 	}
 }
