@@ -62,40 +62,38 @@ func checkPassphrase(key keys.Key) []AuditResult {
 		})
 	}
 
-	if key.PrivateKeyPath != "" {
-		if data, err := os.ReadFile(key.PrivateKeyPath); err != nil {
+	if data, err := os.ReadFile(key.PrivateKeyPath); err != nil {
+		results = append(results, AuditResult{
+			KeyPath:  key.PrivateKeyPath,
+			Severity: Warning,
+			Category: CategoryKey,
+			Message:  "Make sure file exists and not damaged",
+			Fix:      "chmod 600 " + key.PrivateKeyPath + " and make sure file exists",
+		})
+
+	} else {
+		_, err := ssh.ParseRawPrivateKey(data)
+
+		var passphraseErr *ssh.PassphraseMissingError
+		switch {
+		case errors.As(err, &passphraseErr):
+			// key is protected — OK
+		case err == nil:
+			results = append(results, AuditResult{
+				KeyPath:  key.PrivateKeyPath,
+				Severity: Critical,
+				Category: CategoryKey,
+				Message:  "Private key must have passphrase",
+				Fix:      "Use Keyward to generate a new Ed25519 key",
+			})
+		default:
 			results = append(results, AuditResult{
 				KeyPath:  key.PrivateKeyPath,
 				Severity: Warning,
 				Category: CategoryKey,
-				Message:  "Make sure file exists and not damaged",
-				Fix:      "chmod 600 " + key.PrivateKeyPath + " and make sure file exists",
+				Message:  "Could not parse private key",
+				Fix:      "Check that the key file is valid and not corrupted",
 			})
-
-		} else {
-			_, err := ssh.ParseRawPrivateKey(data)
-
-			var passphraseErr *ssh.PassphraseMissingError
-			switch {
-			case errors.As(err, &passphraseErr):
-				// key is protected — OK
-			case err == nil:
-				results = append(results, AuditResult{
-					KeyPath:  key.PrivateKeyPath,
-					Severity: Critical,
-					Category: CategoryKey,
-					Message:  "Private key must have passphrase",
-					Fix:      "Use Keyward to generate a new Ed25519 key",
-				})
-			default:
-				results = append(results, AuditResult{
-					KeyPath:  key.PrivateKeyPath,
-					Severity: Warning,
-					Category: CategoryKey,
-					Message:  "Could not parse private key",
-					Fix:      "Check that the key file is valid and not corrupted",
-				})
-			}
 		}
 	}
 
@@ -223,18 +221,8 @@ func checkAge(key keys.Key) []AuditResult {
 
 func checkStrictHostKeyChecking(cfg *config.Config) []AuditResult {
 	var results []AuditResult
-	if value, found := config.GetParam(&cfg.Global, "StrictHostKeyChecking"); found {
-		if strings.EqualFold(value[0], "no") || strings.EqualFold(value[0], "off") {
-			results = append(results, AuditResult{
-				Severity: Warning,
-				Category: CategoryConfig,
-				Message:  "StrictHostKeyChecking is disabled by configuration",
-				Fix:      "Set StrictHostKeyChecking to 'accept-new' in config",
-			})
-		}
-	}
-	for _, block := range cfg.Blocks {
-		if value, found := config.GetParam(&block, "StrictHostKeyChecking"); found {
+	for _, scope := range configScopes(cfg) {
+		if value, found := config.GetParam(scope, "StrictHostKeyChecking"); found {
 			if strings.EqualFold(value[0], "no") || strings.EqualFold(value[0], "off") {
 				results = append(results, AuditResult{
 					Severity: Warning,
@@ -245,7 +233,6 @@ func checkStrictHostKeyChecking(cfg *config.Config) []AuditResult {
 			}
 		}
 	}
-
 	return results
 }
 
@@ -253,14 +240,9 @@ func checkStrictHostKeyChecking(cfg *config.Config) []AuditResult {
 // included: a key declared before the first Host applies to every host.
 func identityFiles(cfg *config.Config) []string {
 	var paths []string
-
-	if values, found := config.GetParam(&cfg.Global, "IdentityFile"); found {
+	for _, scope := range configScopes(cfg) {
+		values, _ := config.GetParam(scope, "IdentityFile")
 		paths = append(paths, values...)
-	}
-	for _, block := range cfg.Blocks {
-		if values, found := config.GetParam(&block, "IdentityFile"); found {
-			paths = append(paths, values...)
-		}
 	}
 	return paths
 }
