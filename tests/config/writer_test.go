@@ -57,7 +57,7 @@ func TestSave_WritesThroughSymlink(t *testing.T) {
 	if want := "Host a\n    User new\n"; string(got) != want {
 		t.Fatalf("link target = %q, want %q", got, want)
 	}
-	if leftovers, _ := filepath.Glob(filepath.Join(home, "temp.*.atom")); len(leftovers) > 0 {
+	if leftovers, _ := filepath.Glob(filepath.Join(home, ".tmp-*")); len(leftovers) > 0 {
 		t.Errorf("temp files left next to the link: %v", leftovers)
 	}
 }

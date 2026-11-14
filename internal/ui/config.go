@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/gateway-of-last-resort/keyward/internal/config"
+	"github.com/gateway-of-last-resort/keyward/internal/fsutil"
 )
 
 // configModel renders the SSH config editor.
@@ -470,7 +471,7 @@ func (m configModel) createConfig() (configModel, tea.Cmd) {
 	if err := os.MkdirAll(m.sshDir, 0700); err != nil {
 		return m, showStatus(statusError, "cannot create the config: "+err.Error())
 	}
-	if err := config.WriteAtomic(cfgPath, []byte("")); err != nil {
+	if err := fsutil.WriteAtomic(cfgPath, []byte(""), 0600); err != nil {
 		return m, showStatus(statusError, "cannot create the config: "+err.Error())
 	}
 	c, err := config.ParseFile(cfgPath)

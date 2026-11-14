@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/gateway-of-last-resort/keyward/internal/config"
+	"github.com/gateway-of-last-resort/keyward/internal/fsutil"
 	"github.com/gateway-of-last-resort/keyward/internal/storage"
 	"github.com/gateway-of-last-resort/keyward/pkg/crypto"
 )
@@ -101,5 +101,5 @@ func copyToOut(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	return config.WriteAtomic(dst, data)
+	return fsutil.WriteAtomic(dst, data, 0600)
 }

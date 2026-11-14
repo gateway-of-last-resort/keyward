@@ -10,11 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
-	"runtime"
 	"strings"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/gateway-of-last-resort/keyward/internal/fsutil"
 )
 
 var (
@@ -116,73 +116,8 @@ func Forget(path string, lineNum int, raw string) error {
 	kept = append(kept, lines[:lineNum-1]...)
 	kept = append(kept, lines[lineNum:]...)
 
-	if err := atomicWrite(path, []byte(strings.Join(kept, "\n")), info.Mode().Perm()); err != nil {
+	if err := fsutil.WriteAtomic(path, []byte(strings.Join(kept, "\n")), info.Mode().Perm()); err != nil {
 		return fmt.Errorf("%w: %w", ErrWriteFailed, err)
 	}
 	return nil
-}
-
-// atomicWrite durably writes data to path via temp→fsync→chmod→rename→dir fsync,
-// mirroring internal/storage.atomicWriteFile but honouring the caller's perm so
-// an existing known_hosts keeps its original mode.
-func atomicWrite(path string, data []byte, perm os.FileMode) error {
-	path, err := resolveSymlink(path)
-	if err != nil {
-		return err
-	}
-	dir := filepath.Dir(path)
-
-	tmp, err := os.CreateTemp(dir, ".tmp-*")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmp.Name()
-
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if err := os.Chmod(tmpPath, perm); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	return syncDir(dir)
-}
-
-// resolveSymlink returns the file a symlinked path points to, or path itself,
-// so the rename in atomicWrite updates the target instead of replacing the link.
-func resolveSymlink(path string) (string, error) {
-	fi, err := os.Lstat(path)
-	if err != nil || fi.Mode()&os.ModeSymlink == 0 {
-		return path, nil
-	}
-	return filepath.EvalSymlinks(path)
-}
-
-// syncDir fsyncs a directory so a rename within it is durable. Windows has no
-// directory fsync, so it's skipped there; the rename is still atomic.
-func syncDir(dir string) error {
-	if runtime.GOOS == "windows" {
-		return nil
-	}
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = d.Close() }()
-	return d.Sync()
 }

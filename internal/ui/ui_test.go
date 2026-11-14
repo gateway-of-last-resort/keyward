@@ -21,6 +21,7 @@ import (
 
 	"github.com/gateway-of-last-resort/keyward/internal/audit"
 	"github.com/gateway-of-last-resort/keyward/internal/config"
+	"github.com/gateway-of-last-resort/keyward/internal/fsutil"
 	"github.com/gateway-of-last-resort/keyward/internal/keys"
 	"github.com/gateway-of-last-resort/keyward/internal/knownhosts"
 	"github.com/gateway-of-last-resort/keyward/internal/storage"
@@ -1071,7 +1072,7 @@ func loadConfig(t *testing.T) (*config.Config, string) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config")
 	body := "Host *\n    StrictHostKeyChecking no\n\nHost myserver\n    HostName 10.0.0.1\n    User admin\n"
-	if err := config.WriteAtomic(path, []byte(body)); err != nil {
+	if err := fsutil.WriteAtomic(path, []byte(body), 0600); err != nil {
 		t.Fatal(err)
 	}
 	c, err := config.ParseFile(path)
@@ -1156,7 +1157,7 @@ func TestConfig_CRLFCommentDoesNotCorruptRender(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config")
 	body := "# header comment\r\n\r\nHost insecure\r\n    User root\r\n#    Port 22\r\n\r\nHost fine\r\n    User deploy\r\n"
-	if err := config.WriteAtomic(path, []byte(body)); err != nil {
+	if err := fsutil.WriteAtomic(path, []byte(body), 0600); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := config.ParseFile(path)

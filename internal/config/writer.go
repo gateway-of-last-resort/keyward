@@ -6,10 +6,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/gateway-of-last-resort/keyward/internal/fsutil"
 )
 
 // dominantEOL reports which line ending the file uses, for lines that have to be
@@ -84,71 +85,6 @@ func serializeFile(global []Token, blocks []Block, original []byte) []byte {
 	return []byte(sb.String())
 }
 
-// WriteAtomic writes data to path via a temp file + rename, then sets permissions to 0600.
-// A symlinked path is written through to its target, so the link survives.
-func WriteAtomic(path string, data []byte) error {
-
-	path, err := resolveSymlink(path)
-	if err != nil {
-		return err
-	}
-	dir := filepath.Dir(path)
-
-	tempFile, err := os.CreateTemp(dir, "temp.*.atom")
-	if err != nil {
-		return err
-	}
-	_, err = tempFile.Write(data)
-	if err != nil {
-		_ = tempFile.Close()
-		_ = os.Remove(tempFile.Name())
-		return err
-	}
-
-	// fsync the data before the rename so a crash can't leave the config
-	// renamed into place but truncated.
-	if err := tempFile.Sync(); err != nil {
-		_ = tempFile.Close()
-		_ = os.Remove(tempFile.Name())
-		return err
-	}
-	if err := tempFile.Close(); err != nil {
-		_ = os.Remove(tempFile.Name())
-		return err
-	}
-	if err := os.Rename(tempFile.Name(), path); err != nil {
-		_ = os.Remove(tempFile.Name())
-		return err
-	}
-	if err := os.Chmod(path, 0600); err != nil {
-		return err
-	}
-
-	// fsync the directory so the rename itself is durable. Windows has no
-	// directory fsync (Open+Sync returns "Access is denied"), so skip it there.
-	if runtime.GOOS == "windows" {
-		return nil
-	}
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = d.Close() }()
-	return d.Sync()
-}
-
-// resolveSymlink returns the file a symlinked path points to, or path itself.
-// The rename in an atomic write replaces whatever sits at its destination, so
-// writing to the link's own path would swap a dotfiles-managed symlink (stow,
-// chezmoi, home-manager) for a regular file and leave its source untouched.
-func resolveSymlink(path string) (string, error) {
-	fi, err := os.Lstat(path)
-	if err != nil || fi.Mode()&os.ModeSymlink == 0 {
-		return path, nil
-	}
-	return filepath.EvalSymlinks(path)
-}
-
 func backup(path string) error {
 
 	data, err := os.ReadFile(path)
@@ -159,7 +95,7 @@ func backup(path string) error {
 	}
 
 	backupPath := filepath.Join(filepath.Dir(path), "config.bak")
-	err = WriteAtomic(backupPath, data)
+	err = fsutil.WriteAtomic(backupPath, data, 0600)
 	if err != nil {
 		return err
 	}
@@ -175,39 +111,15 @@ func backup(path string) error {
 		return err
 	}
 
-	historyPath, err := reserveName(backupDir, "config_"+time.Now().Format("2006-01-02_15-04-05"), ".bak")
+	historyPath, err := fsutil.ReserveName(backupDir, "config_"+time.Now().Format("2006-01-02_15-04-05"), ".bak")
 	if err != nil {
 		return err
 	}
-	if err := WriteAtomic(historyPath, data); err != nil {
+	if err := fsutil.WriteAtomic(historyPath, data, 0600); err != nil {
 		_ = os.Remove(historyPath)
 		return err
 	}
 	return nil
-}
-
-// reserveName creates an empty placeholder at dir/stem+ext, or at stem_01+ext,
-// stem_02+ext, ... if that is taken, and returns its path. History names have
-// one-second resolution, so two saves in the same second used to overwrite the
-// earlier copy. The "_NN" suffix sorts after the bare name, so rotateBackup's
-// name order stays chronological.
-func reserveName(dir, stem, ext string) (string, error) {
-	for i := 0; i < 100; i++ {
-		name := stem + ext
-		if i > 0 {
-			name = fmt.Sprintf("%s_%02d%s", stem, i, ext)
-		}
-		path := filepath.Join(dir, name)
-		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-		if errors.Is(err, os.ErrExist) {
-			continue
-		}
-		if err != nil {
-			return "", err
-		}
-		return path, f.Close()
-	}
-	return "", fmt.Errorf("no free name for %s%s in %s", stem, ext, dir)
 }
 
 func rotateBackup(dir string) error {
@@ -268,7 +180,7 @@ func saveFile(path string, data []byte) error {
 	if err := backup(path); err != nil {
 		return err
 	}
-	return WriteAtomic(path, data)
+	return fsutil.WriteAtomic(path, data, 0600)
 }
 
 // pruneHistory keeps only the newest config history copies.

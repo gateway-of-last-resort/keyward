@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+
+	"github.com/gateway-of-last-resort/keyward/internal/fsutil"
 )
 
 const prefsFile = "prefs.json"
@@ -33,5 +35,5 @@ func SavePrefs(vaultDir string, p Prefs) error {
 	if err != nil {
 		return err
 	}
-	return atomicWriteFile(filepath.Join(vaultDir, prefsFile), data, 0600)
+	return fsutil.WriteAtomic(filepath.Join(vaultDir, prefsFile), data, 0600)
 }

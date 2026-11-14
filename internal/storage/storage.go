@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"filippo.io/age"
+	"github.com/gateway-of-last-resort/keyward/internal/fsutil"
 	"github.com/gateway-of-last-resort/keyward/pkg/crypto"
 )
 
@@ -65,7 +66,7 @@ func Load(dir string, identity age.Identity) (Store, error) {
 		if rnErr := os.Rename(bakPath, metaPath); rnErr != nil {
 			return Store{}, fmt.Errorf("metadata recovery failed: %w", rnErr)
 		}
-		_ = syncDir(dir)
+		_ = fsutil.SyncDir(dir)
 		return bs, nil
 	}
 
@@ -137,7 +138,7 @@ func Save(s *Store, dir string, identity age.Identity) error {
 		return fmt.Errorf("%w: %w", ErrWriteFailed, err)
 	}
 
-	if err := atomicWriteFile(metaPath, ciphertext, 0600); err != nil {
+	if err := fsutil.WriteAtomic(metaPath, ciphertext, 0600); err != nil {
 		// Restore the previous file on any write failure (no-op if none existed).
 		if rbErr := os.Rename(bakPath, metaPath); rbErr != nil && !errors.Is(rbErr, os.ErrNotExist) {
 			return errors.Join(ErrWriteFailed, err, rbErr)
@@ -145,7 +146,7 @@ func Save(s *Store, dir string, identity age.Identity) error {
 		return fmt.Errorf("%w: %w", ErrWriteFailed, err)
 	}
 
-	// The new file is durably on disk (atomicWriteFile fsynced it and the
+	// The new file is durably on disk (WriteAtomic fsynced it and the
 	// directory), so it is now safe to drop the backup and commit SavedAt.
 	_ = os.Remove(bakPath)
 	s.SavedAt = saved.SavedAt
