@@ -35,7 +35,7 @@ const (
 	versionV2 byte = 0x02
 
 	argon2idTime    uint32 = 3
-	argon2idMemory  uint32 = 64 * 1024 // в KiB
+	argon2idMemory  uint32 = 64 * 1024 // KiB
 	argon2idThreads byte   = 4
 	argon2idKeyLen  uint32 = 32
 

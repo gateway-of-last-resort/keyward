@@ -113,7 +113,7 @@ func checkAlgorithm(key keys.Key) []AuditResult {
 				Severity: Critical,
 				Category: CategoryKey,
 				Message:  "Algorithm is too unreliable",
-				Fix:      "Use Keyward to generate a new Ed25519 key", // (press 'g')
+				Fix:      "Use Keyward to generate a new Ed25519 key",
 			})
 		}
 	}
@@ -136,7 +136,7 @@ func checkBitSize(key keys.Key) []AuditResult {
 				Severity: Critical,
 				Category: CategoryKey,
 				Message:  "Bit size must be at least 2048, better >=4096",
-				Fix:      "Use Keyward to generate a new Ed25519 key", // (press 'g')
+				Fix:      "Use Keyward to generate a new Ed25519 key",
 			})
 
 		case key.BitSize == 2048:
@@ -145,7 +145,7 @@ func checkBitSize(key keys.Key) []AuditResult {
 				Severity: Warning,
 				Category: CategoryKey,
 				Message:  "Bit size should be greater than 2048",
-				Fix:      "Use Keyward to generate a new Ed25519 key", // (press 'g')
+				Fix:      "Use Keyward to generate a new Ed25519 key",
 			})
 
 		case 2048 < key.BitSize && key.BitSize < 4096:
@@ -154,7 +154,7 @@ func checkBitSize(key keys.Key) []AuditResult {
 				Severity: Info,
 				Category: CategoryKey,
 				Message:  "Bit size should be >= 4096",
-				Fix:      "Use Keyward to regenerate this key with 4096 bits", // (press 'g')
+				Fix:      "Use Keyward to regenerate this key with 4096 bits",
 			})
 
 		case key.BitSize >= 4096:
@@ -206,7 +206,7 @@ func checkAge(key keys.Key) []AuditResult {
 
 	if !key.ModifiedAt.IsZero() {
 		if time.Since(key.ModifiedAt) > maxKeyAge {
-			fix := "Use Keyward to rotate this key" //(press 'r')
+			fix := "Use Keyward to rotate this key"
 			if !keys.Algorithm(key.Algorithm).IsValid() {
 				// Keyward can only rotate into Ed25519 or RSA.
 				fix = "Generate a new Ed25519 key with Keyward and replace this one"
@@ -308,7 +308,7 @@ func newCheckKeyLinkedToHost(allKeys []keys.Key) ConfigCheck {
 						Severity: Info,
 						Category: CategoryKey,
 						Message:  "key not linked to any host",
-						Fix:      "Link this key to a host in config using IdentityFile", // (press 'e')
+						Fix:      "Link this key to a host in config using IdentityFile",
 					})
 				}
 			}

@@ -1,13 +1,3 @@
-// TODO: add OpenSSH version compatibility checks
-// need to detect installed OpenSSH version via "ssh -V"
-// and warn about directives not supported in older versions
-
-// TODO: add additional validation checks:
-// - IdentityFile without ~ or / prefix (relative path)
-// - PasswordAuthentication yes (security risk)
-// - ProxyJump host exists in config
-// - ServerAliveInterval, ConnectTimeout, ControlPersist numeric validation
-
 package config
 
 import (
