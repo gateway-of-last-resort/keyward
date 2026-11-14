@@ -642,3 +642,26 @@ func TestAllFindings_HaveNonEmptyFix(t *testing.T) {
 		})
 	}
 }
+
+// An unreadable config is loaded as "no config", which skips every config
+// check. The audit must say so instead of showing a clean result.
+func TestCheckConfigPermissions_UnreadableConfig(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("relies on unix file-permission semantics")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config")
+	if err := os.WriteFile(path, []byte("Host a\n"), 0000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(path, 0600) })
+	if _, err := os.ReadFile(path); err == nil {
+		t.Skip("cannot make a file unreadable (running as root?)")
+	}
+
+	results := newCheckConfigPermissions(dir)()
+	if !hasSeverity(results, Warning) {
+		t.Fatalf("results = %+v, want a Warning", results)
+	}
+	allHaveFix(t, results)
+}
