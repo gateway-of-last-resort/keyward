@@ -83,7 +83,9 @@ func writeMasterKey(path string, identity *age.X25519Identity, password string) 
 	// array cannot be zeroed and lingers on the heap until GC. This residual
 	// window is imposed by age's string-only API; we minimize it by using the
 	// value inline rather than binding it to a variable. See SECURITY.md.
-	encrypted := cipher.Seal(nil, nonce, []byte(identity.String()), header)
+	secret := []byte(identity.String())
+	defer ZeroBytes(secret)
+	encrypted := cipher.Seal(nil, nonce, secret, header)
 
 	tmp, err := os.CreateTemp(filepath.Dir(path), "master.key.tmp*")
 	if err != nil {
