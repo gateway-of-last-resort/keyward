@@ -51,6 +51,9 @@ type configModel struct {
 
 	confirmDeleteBlock bool
 	confirmDeleteParam bool
+	// confirmOverwrite is set when a save found the file changed on disk; a
+	// second "s" then writes over it.
+	confirmOverwrite bool
 
 	saved bool
 }
@@ -158,6 +161,8 @@ func (m configModel) hints() string {
 		return "d  confirm delete host  ·  esc  cancel"
 	case m.confirmDeleteParam:
 		return "d  confirm delete param  ·  esc  cancel"
+	case m.confirmOverwrite:
+		return "s  overwrite the file  ·  esc  cancel"
 	case m.paneRight:
 		// Omit the "switch screens" hint here: the parameters pane already has
 		// a long bar and the extra text pushes the frame wider than the view.
@@ -196,8 +201,15 @@ func (m configModel) update(msg tea.Msg) (configModel, tea.Cmd) {
 		if m.addingParam {
 			return m.updateAddParam(msg)
 		}
+		overwriteAsked := m.confirmOverwrite
+		if msg.String() != "s" {
+			m.confirmOverwrite = false
+		}
 		switch msg.String() {
 		case "esc":
+			if overwriteAsked {
+				break
+			}
 			if m.confirmDeleteBlock || m.confirmDeleteParam {
 				m.confirmDeleteBlock = false
 				m.confirmDeleteParam = false
@@ -312,8 +324,16 @@ func (m configModel) update(msg tea.Msg) (configModel, tea.Cmd) {
 			}
 		case "s":
 			if m.cfg.Modified {
-				err := config.Save(m.cfg)
+				save := config.Save
+				if overwriteAsked {
+					save = config.Overwrite
+					m.confirmOverwrite = false
+				}
+				err := save(m.cfg)
 				switch {
+				case errors.Is(err, config.ErrChangedOnDisk):
+					m.confirmOverwrite = true
+					return m, nil
 				case errors.Is(err, config.ErrPruneFailed):
 					m.saved = true
 					cause := strings.TrimPrefix(err.Error(), config.ErrPruneFailed.Error()+": ")
@@ -662,6 +682,8 @@ func (m configModel) confirmPrompt() string {
 		return "delete host " + safeDisplay(m.cfg.Blocks[m.blockCursor].Pattern) + "?"
 	case m.confirmDeleteParam:
 		return "delete this parameter?"
+	case m.confirmOverwrite:
+		return "the config changed on disk since it was loaded. Overwrite it with this version?"
 	}
 	return ""
 }
