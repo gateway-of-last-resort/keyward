@@ -235,3 +235,55 @@ func TestRestore_OnlyMetadataIntoVault(t *testing.T) {
 		t.Errorf("metadata.age = %q, want META", got)
 	}
 }
+
+// Dotfiles managers symlink ~/.ssh/config into a repository. A restore must
+// update the linked file and leave the link in place, as a config save does.
+func TestRestore_WritesThroughSymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating symlinks needs elevated rights on Windows")
+	}
+	root := t.TempDir()
+	sshDir := filepath.Join(root, "ssh")
+	dotfiles := filepath.Join(root, "dotfiles")
+	for _, d := range []string{sshDir, dotfiles} {
+		if err := os.MkdirAll(d, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	target := filepath.Join(dotfiles, "ssh_config")
+	if err := os.WriteFile(target, []byte("Host old\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(sshDir, "config")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	dangling := filepath.Join(sshDir, "id_gone")
+	if err := os.Symlink(filepath.Join(root, "missing"), dangling); err != nil {
+		t.Fatal(err)
+	}
+
+	id := newIdentity(t)
+	archive := filepath.Join(root, "b.tar.age")
+	writeBackupArchive(t, archive, id, []tarEntry{
+		{name: "config", mode: 0600, data: []byte("Host new\n")},
+		{name: "id_gone", mode: 0600, data: []byte("KEY")},
+	})
+
+	if err := storage.RestoreBackup(archive, sshDir, t.TempDir(), id); err != nil {
+		t.Fatalf("RestoreBackup: %v", err)
+	}
+
+	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("config is no longer a symlink (err %v)", err)
+	}
+	if got, _ := os.ReadFile(target); string(got) != "Host new\n" {
+		t.Errorf("link target = %q, want the restored content", got)
+	}
+	if _, err := os.Lstat(target + ".pre-restore"); err == nil {
+		t.Error("a .pre-restore copy was left next to the link target")
+	}
+	if fi, err := os.Lstat(dangling); err != nil || !fi.Mode().IsRegular() {
+		t.Errorf("dangling link was not replaced by the restored file (err %v)", err)
+	}
+}
