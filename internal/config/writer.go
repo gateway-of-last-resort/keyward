@@ -33,8 +33,11 @@ func dominantEOL(original []byte) string {
 // that must follow it. An unchanged token reproduces its original bytes exactly
 // (Raw already holds any '\r'), so it is only ever separated by '\n'.
 func renderToken(t Token, inBlock bool, eol string) (text, ending string) {
-	if t.Raw != "" {
+	if t.fromFile && (t.Raw != "" || t.Type == EMPTY) {
 		return t.Raw, "\n"
+	}
+	if t.Raw != "" {
+		return t.Raw, eol
 	}
 	if inBlock && t.Type == PARAM {
 		return "    " + t.Key + t.Sep + t.Value, eol

@@ -503,3 +503,49 @@ Match host *.corp
 		})
 	}
 }
+
+// A blank line keeps its own ending even when the file's other lines use a
+// different one, and a line that was edited and then commented out takes the
+// file's ending like any other rewritten line.
+func TestSerialize_MixedEndings(t *testing.T) {
+	t.Run("bare LF blank line in a CRLF file round-trips", func(t *testing.T) {
+		raw := "Host a\r\n  User x\r\n\nHost b\r\n  User y\r\n"
+		c := cfgBytes(t, raw)
+		if got := config.Serialize(&c); string(got) != raw {
+			t.Fatalf("got:  %q\nwant: %q", got, raw)
+		}
+	})
+
+	t.Run("block added after the final newline of a CRLF file", func(t *testing.T) {
+		c := cfgBytes(t, "Host a\r\n  User x\r\n")
+		config.AddBlock(&c, "b")
+		// The empty token after the final newline becomes a blank line here.
+		want := "Host a\r\n  User x\r\n\r\nHost b\r\n"
+		if got := config.Serialize(&c); string(got) != want {
+			t.Fatalf("got:  %q\nwant: %q", got, want)
+		}
+	})
+
+	t.Run("edited then toggled line in a CRLF file", func(t *testing.T) {
+		c := cfgBytes(t, "Host a\r\n  User x\r\n")
+		blk := &c.Blocks[0]
+		blk.Tokens[1].Value = "y"
+		blk.Tokens[1].Raw = ""
+
+		if !config.ToggleAt(blk, 1) {
+			t.Fatal("ToggleAt refused a parameter")
+		}
+		want := "Host a\r\n#     User y\r\n"
+		if got := config.Serialize(&c); string(got) != want {
+			t.Fatalf("commented out:\ngot:  %q\nwant: %q", got, want)
+		}
+
+		if !config.ToggleAt(blk, 1) {
+			t.Fatal("ToggleAt refused to restore the parameter")
+		}
+		want = "Host a\r\n    User y\r\n"
+		if got := config.Serialize(&c); string(got) != want {
+			t.Fatalf("restored:\ngot:  %q\nwant: %q", got, want)
+		}
+	})
+}

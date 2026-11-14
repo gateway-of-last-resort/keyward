@@ -24,6 +24,11 @@ type Token struct {
 	Sep     string // " " or "="
 	Raw     string // original str for raw data
 	LineNum int    // for errors
+
+	// fromFile is set when Raw holds the line exactly as it was read, its own
+	// '\r' included. It is false for the empty token after a file's final
+	// newline and for a Raw rebuilt by an edit, which take the file's line ending.
+	fromFile bool
 }
 type Block struct {
 	IsGlobal bool    // true for everything before first Host

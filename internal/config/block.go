@@ -164,7 +164,13 @@ func toggleAt(b *Block, i int) bool {
 	if b.Tokens[i].Type == PARAM {
 		raw := b.Tokens[i].Raw
 		if raw == "" {
+			// An edited or new line has no Raw; rebuild it the way Serialize
+			// would have written it, and let it take the file's line ending.
 			raw = b.Tokens[i].Key + b.Tokens[i].Sep + b.Tokens[i].Value
+			if !b.IsGlobal {
+				raw = "    " + raw
+			}
+			b.Tokens[i].fromFile = false
 		}
 		b.Tokens[i].Raw = "# " + raw
 		b.Tokens[i].Type = COMMENT
