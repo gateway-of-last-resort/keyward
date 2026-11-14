@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -156,5 +157,50 @@ func TestSave_SameSecondKeepsHistory(t *testing.T) {
 	}
 	if len(bodies) != 2 || !strings.Contains(bodies[0], "v1") || !strings.Contains(bodies[1], "v2") {
 		t.Errorf("history copies = %q, want the v1 and v2 versions in order", bodies)
+	}
+}
+
+// A config edited by another program while it is open in the editor must not be
+// silently replaced by the stale in-memory copy.
+func TestSave_RefusesFileChangedOnDisk(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	path := filepath.Join(home, "config")
+	if err := os.WriteFile(path, []byte("Host a\n    User old\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	c, err := config.ParseFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Blocks[0].Tokens[1].Value = "mine"
+	c.Blocks[0].Tokens[1].Raw = ""
+	c.Modified = true
+
+	external := "Host a\n    User old\nHost added-elsewhere\n"
+	if err := os.WriteFile(path, []byte(external), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := config.Save(&c); !errors.Is(err, config.ErrChangedOnDisk) {
+		t.Fatalf("Save err = %v, want ErrChangedOnDisk", err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != external {
+		t.Fatalf("file was written despite the refusal: %q", got)
+	}
+	if !c.Modified {
+		t.Error("Modified was cleared by a refused save")
+	}
+
+	if err := config.Overwrite(&c); err != nil {
+		t.Fatalf("Overwrite: %v", err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "Host a\n    User mine\n" {
+		t.Fatalf("after Overwrite: %q", got)
+	}
+	if err := config.Save(&c); err != nil {
+		t.Fatalf("Save after Overwrite: %v", err)
 	}
 }
