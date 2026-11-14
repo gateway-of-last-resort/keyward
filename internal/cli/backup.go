@@ -77,7 +77,7 @@ func cmdBackup(args []string, stdout, stderr io.Writer) int {
 
 	fmt.Fprintf(stdout, "backup written to %s\n", finalPath)
 	if len(res.Skipped) > 0 {
-		fmt.Fprintf(stderr, "note: skipped unreadable files: %s\n", strings.Join(res.Skipped, ", "))
+		fmt.Fprintf(stderr, "note: skipped unreadable or oversized files: %s\n", strings.Join(res.Skipped, ", "))
 	}
 	if res.PruneErr != nil {
 		fmt.Fprintf(stderr, "note: could not prune old backups: %v\n", res.PruneErr)

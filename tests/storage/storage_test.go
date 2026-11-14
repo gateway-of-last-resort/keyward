@@ -963,3 +963,53 @@ func TestCreateBackup_SameSecondKeepsBoth(t *testing.T) {
 		}
 	}
 }
+
+// RestoreBackup refuses any entry over its per-file limit, so CreateBackup must
+// leave such a file out and say so instead of writing an archive that can never
+// be restored.
+func TestCreateBackup_SkipsOversizedFile(t *testing.T) {
+	sshDir, vaultDir := t.TempDir(), t.TempDir()
+	id := newIdentity(t)
+
+	if err := os.WriteFile(filepath.Join(sshDir, "id_ed25519"), []byte("good key"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Sparse, so the test neither writes nor reads 64 MiB.
+	big := filepath.Join(sshDir, "core.dump")
+	if err := os.WriteFile(big, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(big, 64<<20+1); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := storage.CreateBackup(sshDir, vaultDir, id)
+	if err != nil {
+		t.Fatalf("CreateBackup: %v", err)
+	}
+	if len(res.Skipped) != 1 || res.Skipped[0] != "core.dump" {
+		t.Fatalf("Skipped = %v, want [core.dump]", res.Skipped)
+	}
+
+	restoreSSH := t.TempDir()
+	if err := storage.RestoreBackup(res.Path, restoreSSH, t.TempDir(), id); err != nil {
+		t.Fatalf("RestoreBackup: %v", err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(restoreSSH, "id_ed25519")); string(got) != "good key" {
+		t.Errorf("restored key = %q", got)
+	}
+}
+
+func TestRestoreBackup_ErrorNamesTheCause(t *testing.T) {
+	id, other := newIdentity(t), newIdentity(t)
+	archive := filepath.Join(t.TempDir(), "b.tar.age")
+	writeBackupArchive(t, archive, id, []tarEntry{{name: "id_rsa", mode: 0600, data: []byte("x")}})
+
+	err := storage.RestoreBackup(archive, t.TempDir(), t.TempDir(), other)
+	if !errors.Is(err, storage.ErrRestoreFailed) {
+		t.Fatalf("err = %v, want ErrRestoreFailed", err)
+	}
+	if !errors.Is(err, crypto.ErrDecryptFailed) {
+		t.Errorf("err = %v, want the decrypt failure wrapped", err)
+	}
+}

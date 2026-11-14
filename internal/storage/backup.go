@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -18,9 +19,10 @@ import (
 
 // BackupResult reports the outcome of a successful CreateBackup.
 //   - Path is the written archive.
-//   - Skipped lists ~/.ssh entries that couldn't be read and were left OUT of
-//     the archive; the backup still succeeded for everything else, so callers
-//     should surface this rather than let the user assume full coverage.
+//   - Skipped lists ~/.ssh entries left OUT of the archive because they could
+//     not be read or are over the per-file size limit; the backup still
+//     succeeded for everything else, so callers should surface this rather
+//     than let the user assume full coverage.
 //   - PruneErr is a non-fatal error from removing old backups after the write.
 type BackupResult struct {
 	Path     string
@@ -34,8 +36,10 @@ func CreateBackup(sshDir, vaultDir string, identity age.Identity) (BackupResult,
 		tarName string
 	}
 
-	if fi, err := os.Stat(sshDir); err != nil || !fi.IsDir() {
-		return BackupResult{}, ErrBackupFailed
+	if fi, err := os.Stat(sshDir); err != nil {
+		return BackupResult{}, fmt.Errorf("%w: %w", ErrBackupFailed, err)
+	} else if !fi.IsDir() {
+		return BackupResult{}, fmt.Errorf("%w: %s is not a directory", ErrBackupFailed, sshDir)
 	}
 
 	var files []archiveEntry
@@ -86,7 +90,7 @@ func CreateBackup(sshDir, vaultDir string, identity age.Identity) (BackupResult,
 		return nil
 	})
 	if walkErr != nil {
-		return BackupResult{}, ErrBackupFailed
+		return BackupResult{}, fmt.Errorf("%w: %w", ErrBackupFailed, walkErr)
 	}
 
 	metaPath := filepath.Join(vaultDir, metadataFile)
@@ -116,15 +120,15 @@ func CreateBackup(sshDir, vaultDir string, identity age.Identity) (BackupResult,
 		}
 
 		if err := tarWriter.WriteHeader(header); err != nil {
-			return BackupResult{}, ErrBackupFailed
+			return BackupResult{}, fmt.Errorf("%w: %w", ErrBackupFailed, err)
 		}
 		if _, err := tarWriter.Write(data); err != nil {
-			return BackupResult{}, ErrBackupFailed
+			return BackupResult{}, fmt.Errorf("%w: %w", ErrBackupFailed, err)
 		}
 	}
 
 	if err := tarWriter.Close(); err != nil {
-		return BackupResult{}, ErrBackupFailed
+		return BackupResult{}, fmt.Errorf("%w: %w", ErrBackupFailed, err)
 	}
 
 	x25519Identity, ok := identity.(*age.X25519Identity)
@@ -137,21 +141,27 @@ func CreateBackup(sshDir, vaultDir string, identity age.Identity) (BackupResult,
 
 	ciphertext, err := crypto.Encrypt(plaintext, x25519Identity.Recipient())
 	if err != nil {
-		return BackupResult{}, ErrBackupFailed
+		return BackupResult{}, fmt.Errorf("%w: %w", ErrBackupFailed, err)
+	}
+	// RestoreBackup refuses a larger archive, so writing one would only look
+	// like a backup.
+	if len(ciphertext) > maxBackupSize {
+		return BackupResult{}, fmt.Errorf("%w: archive is %d MiB, over the %d MiB limit",
+			ErrBackupFailed, len(ciphertext)>>20, maxBackupSize>>20)
 	}
 
 	backupPath := filepath.Join(vaultDir, backupDir)
 	if err := os.MkdirAll(backupPath, 0700); err != nil {
-		return BackupResult{}, ErrBackupFailed
+		return BackupResult{}, fmt.Errorf("%w: %w", ErrBackupFailed, err)
 	}
 
 	finalPath, err := fsutil.ReserveName(backupPath, time.Now().Format("2006-01-02_15-04-05"), ".tar.age")
 	if err != nil {
-		return BackupResult{}, ErrBackupFailed
+		return BackupResult{}, fmt.Errorf("%w: %w", ErrBackupFailed, err)
 	}
 	if err := fsutil.WriteAtomic(finalPath, ciphertext, 0600); err != nil {
 		_ = os.Remove(finalPath)
-		return BackupResult{}, ErrBackupFailed
+		return BackupResult{}, fmt.Errorf("%w: %w", ErrBackupFailed, err)
 	}
 
 	// The archive is durably written; pruning old copies is best-effort and its
@@ -168,11 +178,15 @@ func readForBackup(path string, isMeta bool) ([]byte, os.FileInfo, error) {
 		metaMu.Lock()
 		defer metaMu.Unlock()
 	}
-	data, err := os.ReadFile(path)
+	stat, err := os.Stat(path)
 	if err != nil {
 		return nil, nil, err
 	}
-	stat, err := os.Stat(path)
+	// RestoreBackup refuses a larger entry, which would fail the whole restore.
+	if stat.Size() > maxRestoreFileSize {
+		return nil, nil, fmt.Errorf("%s is over %d MiB", path, maxRestoreFileSize>>20)
+	}
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -219,7 +233,7 @@ func RestoreBackup(backupPath, sshDir, vaultDir string, identity age.Identity) e
 	if fi, err := os.Stat(backupPath); err != nil {
 		return ErrBackupNotFound
 	} else if fi.Size() > maxBackupSize {
-		return ErrRestoreFailed
+		return fmt.Errorf("%w: archive is over the %d MiB limit", ErrRestoreFailed, maxBackupSize>>20)
 	}
 
 	data, err := os.ReadFile(backupPath)
@@ -228,7 +242,7 @@ func RestoreBackup(backupPath, sshDir, vaultDir string, identity age.Identity) e
 	}
 	plaintext, err := crypto.Decrypt(data, identity)
 	if err != nil {
-		return ErrRestoreFailed
+		return fmt.Errorf("%w: %w", ErrRestoreFailed, err)
 	}
 	defer crypto.ZeroBytes(plaintext)
 
@@ -245,7 +259,7 @@ func RestoreBackup(backupPath, sshDir, vaultDir string, identity age.Identity) e
 			break
 		}
 		if err != nil {
-			return ErrRestoreFailed
+			return fmt.Errorf("%w: %w", ErrRestoreFailed, err)
 		}
 
 		// Keyward only ever archives regular files. A directory or link entry
@@ -254,14 +268,14 @@ func RestoreBackup(backupPath, sshDir, vaultDir string, identity age.Identity) e
 			continue
 		}
 		if header.Size < 0 || header.Size > maxRestoreFileSize {
-			return ErrRestoreFailed
+			return fmt.Errorf("%w: %s is over the %d MiB per-file limit", ErrRestoreFailed, header.Name, maxRestoreFileSize>>20)
 		}
 		fileData, err := io.ReadAll(io.LimitReader(tarReader, maxRestoreFileSize+1))
 		if err != nil {
-			return ErrRestoreFailed
+			return fmt.Errorf("%w: %w", ErrRestoreFailed, err)
 		}
 		if int64(len(fileData)) > maxRestoreFileSize {
-			return ErrRestoreFailed
+			return fmt.Errorf("%w: %s is over the %d MiB per-file limit", ErrRestoreFailed, header.Name, maxRestoreFileSize>>20)
 		}
 
 		name := filepath.ToSlash(header.Name)

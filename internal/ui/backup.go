@@ -172,7 +172,7 @@ func (m backupModel) runBackupDirect(restoreFile string) tea.Cmd {
 func backupSavedMsg(res storage.BackupResult) string {
 	msg := "backup saved: " + filepath.Base(res.Path)
 	if len(res.Skipped) > 0 {
-		msg += fmt.Sprintf(" (skipped %d unreadable: %s)", len(res.Skipped), strings.Join(res.Skipped, ", "))
+		msg += fmt.Sprintf(" (skipped %d unreadable or oversized: %s)", len(res.Skipped), strings.Join(res.Skipped, ", "))
 	}
 	if res.PruneErr != nil {
 		msg += " (warning: old backups not pruned)"
