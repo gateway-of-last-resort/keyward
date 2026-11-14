@@ -419,6 +419,19 @@ func newCheckConfigPermissions(sshDir string) SystemCheck {
 				Fix:      "Check that " + path + " is accessible",
 			}}
 		}
+		// The loaders treat an unreadable config like a missing one, so without
+		// this the config checks would be skipped with nothing to show for it.
+		f, err := os.Open(path)
+		if err != nil {
+			return []AuditResult{{
+				KeyPath:  path,
+				Severity: Warning,
+				Category: CategorySystem,
+				Message:  "SSH config can't be read, so its checks were skipped",
+				Fix:      "Check that " + path + " is readable by your user",
+			}}
+		}
+		_ = f.Close()
 		if posixPermsEnforceable() && stat.Mode().Perm()&0o077 != 0 {
 			return []AuditResult{{
 				KeyPath:  path,
