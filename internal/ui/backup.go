@@ -186,8 +186,6 @@ type backupResultMsg struct {
 	restored bool
 }
 
-// Wire backupResultMsg into the model's Update.
-// This is handled inside backupModel.update via an extra type switch.
 // handleResult returns the screen to its menu after a backup or restore; the
 // root model shows the outcome in the message area.
 func (m backupModel) handleResult(r backupResultMsg) backupModel {

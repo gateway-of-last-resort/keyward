@@ -50,8 +50,6 @@ func newKeyListModel(ks []keys.Key, results []audit.AuditResult, sshDir string) 
 	return keyListModel{items: items, sshDir: sshDir}
 }
 
-// --- keys-screen-specific styles ---
-
 // --- column widths ---
 
 const (

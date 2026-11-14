@@ -51,8 +51,8 @@ func writeEncryptedKey(t *testing.T, dir, name string, passphrase []byte) string
 	return path
 }
 
-// baseKey возвращает «чистый» ключ без findings.
-// Файл реальный и зашифрованный — CheckPassphrase не упадёт.
+// baseKey returns a clean key with no findings.
+// The file is real and encrypted, so CheckPassphrase does not fail.
 func baseKey(t *testing.T) keys.Key {
 	t.Helper()
 	dir := t.TempDir()
@@ -85,7 +85,7 @@ func hasSeverity(results []AuditResult, sev Severity) bool {
 	return false
 }
 
-// allHaveFix — контракт из спека: каждый AuditResult обязан иметь непустой Fix.
+// allHaveFix checks the spec contract: every AuditResult must have a non-empty Fix.
 func allHaveFix(t *testing.T, results []AuditResult) {
 	t.Helper()
 	for _, r := range results {
@@ -113,7 +113,7 @@ func TestCheckPassphrase_NoPassphrase_Critical(t *testing.T) {
 }
 
 func TestCheckPassphrase_WithPassphrase_Clean(t *testing.T) {
-	k := baseKey(t) // зашифрованный ключ
+	k := baseKey(t)
 
 	results := checkPassphrase(k)
 
@@ -122,11 +122,10 @@ func TestCheckPassphrase_WithPassphrase_Clean(t *testing.T) {
 	}
 }
 
-// TestCheckPassphrase_PublicOnly_NoFinding — у публичного ключа нет PrivateKeyPath,
-// функция должна вернуть nil без паники.
+// A public-only key has no PrivateKeyPath, so the function must return nil without panicking.
 func TestCheckPassphrase_PublicOnly_NoFinding(t *testing.T) {
 	k := baseKey(t)
-	k.PrivateKeyPath = "" // публичный ключ — нет приватного файла
+	k.PrivateKeyPath = ""
 	k.IsPublicOnly = true
 
 	results := checkPassphrase(k)
@@ -322,7 +321,7 @@ func TestCheckBitSize_Ed25519_NoCheck(t *testing.T) {
 func TestCheckBitSize_ZeroBitSize_Nil(t *testing.T) {
 	k := baseKey(t)
 	k.Algorithm = "ssh-rsa"
-	k.BitSize = 0 // неизвестно — не штрафовать
+	k.BitSize = 0 // unknown size, must not be penalized
 
 	results := checkBitSize(k)
 
@@ -336,7 +335,7 @@ func TestCheckBitSize_ZeroBitSize_Nil(t *testing.T) {
 func TestCheckPermissions_WrongPerms_Critical(t *testing.T) {
 	dir := t.TempDir()
 	privPath := filepath.Join(dir, "id_ed25519")
-	if err := os.WriteFile(privPath, []byte("placeholder"), 0644); err != nil { // неверные права
+	if err := os.WriteFile(privPath, []byte("placeholder"), 0644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -365,7 +364,7 @@ func TestCheckPermissions_CorrectPerms_Clean(t *testing.T) {
 		t.Skip("baseKey chmod 0600 has no effect on Windows; covered by WrongPerms")
 	}
 
-	k := baseKey(t) // файл уже создан с 0600
+	k := baseKey(t) // baseKey writes the private file with 0600
 
 	results := checkPermissions(k)
 
@@ -380,7 +379,7 @@ func TestCheckPermissions_PublicOnly_NoCheck(t *testing.T) {
 
 	results := checkPermissions(k)
 
-	// public-only ключи не имеют приватного файла — CheckPermissions должен пропустить
+	// Public-only keys have no private file, so CheckPermissions must skip them.
 	if hasSeverity(results, Critical) {
 		t.Error("public-only key should not produce Critical from CheckPermissions")
 	}
@@ -430,11 +429,11 @@ func TestCheckPlatformPermissionModel(t *testing.T) {
 
 // ── CheckAge ──────────────────────────────────────────────────────────────────
 
-// maxKeyAge = 12 * 30 * 24 * time.Hour ≈ 360 дней
+// maxKeyAge = 12 * 30 * 24 * time.Hour ≈ 360 days
 
 func TestCheckAge_OldKey_Warning(t *testing.T) {
 	k := baseKey(t)
-	k.ModifiedAt = time.Now().AddDate(0, -13, 0) // 13 месяцев назад
+	k.ModifiedAt = time.Now().AddDate(0, -13, 0)
 
 	results := checkAge(k)
 
@@ -446,7 +445,7 @@ func TestCheckAge_OldKey_Warning(t *testing.T) {
 
 func TestCheckAge_NewKey_Clean(t *testing.T) {
 	k := baseKey(t)
-	k.ModifiedAt = time.Now().AddDate(0, -3, 0) // 3 месяца назад
+	k.ModifiedAt = time.Now().AddDate(0, -3, 0)
 
 	results := checkAge(k)
 
@@ -472,7 +471,7 @@ func TestCheckAge_ZeroTime_NoFinding(t *testing.T) {
 
 	results := checkAge(k)
 
-	// нулевое время — дата неизвестна, не штрафовать
+	// Zero time means the date is unknown, so it must not be penalized.
 	if hasSeverity(results, Warning) {
 		t.Error("zero ModifiedAt should not produce Warning")
 	}
@@ -569,8 +568,8 @@ func TestCalcReport_ScoreNeverNegative(t *testing.T) {
 
 // ── Fix field contract ────────────────────────────────────────────────────────
 
-// TestAllFindings_HaveNonEmptyFix гоняет все key-чеки на заведомо плохом ключе
-// и проверяет что Fix непустой у каждого результата.
+// TestAllFindings_HaveNonEmptyFix runs all key checks on a deliberately bad key
+// and verifies that every result has a non-empty Fix.
 func TestAllFindings_HaveNonEmptyFix(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("chmod semantics differ on Windows")
@@ -579,7 +578,7 @@ func TestAllFindings_HaveNonEmptyFix(t *testing.T) {
 	dir := t.TempDir()
 	privPath := writeUnencryptedKey(t, dir, "id_bad")
 
-	// Выставляем неверные права чтобы CheckPermissions тоже сработал
+	// Set wrong permissions so that CheckPermissions also fires.
 	if err := os.Chmod(privPath, 0644); err != nil {
 		t.Fatal(err)
 	}
