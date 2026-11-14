@@ -283,6 +283,11 @@ func RestoreBackup(backupPath, sshDir, vaultDir string, identity age.Identity) e
 		var base, rel string
 		if strings.HasPrefix(name, defaultDir+"/") {
 			base, rel = vaultDir, name[len(defaultDir)+1:]
+			// The only vault file a backup carries; master.key or prefs.json
+			// under this prefix could only come from a crafted archive.
+			if rel != metadataFile {
+				continue
+			}
 		} else {
 			base, rel = sshDir, name
 		}

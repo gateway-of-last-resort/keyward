@@ -200,3 +200,38 @@ func TestRestore_SkipsNonRegularAndBaseEntries(t *testing.T) {
 		t.Errorf("regular entry not restored: %q", got)
 	}
 }
+
+// A backup carries exactly one vault file. A crafted archive must not be able to
+// plant a master key or preferences through the vault prefix.
+func TestRestore_OnlyMetadataIntoVault(t *testing.T) {
+	sshDir, vaultDir := t.TempDir(), t.TempDir()
+	id := newIdentity(t)
+	masterKey := filepath.Join(vaultDir, "master.key")
+	if err := os.WriteFile(masterKey, []byte("REAL"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	archive := filepath.Join(t.TempDir(), "b.tar.age")
+	writeBackupArchive(t, archive, id, []tarEntry{
+		{name: ".keyward/master.key", mode: 0600, data: []byte("PLANTED")},
+		{name: ".keyward/prefs.json", mode: 0600, data: []byte(`{"ssh_dir":"/tmp/evil"}`)},
+		{name: ".keyward/backups/x.tar.age", mode: 0600, data: []byte("x")},
+		{name: ".keyward/metadata.age", mode: 0600, data: []byte("META")},
+	})
+
+	if err := storage.RestoreBackup(archive, sshDir, vaultDir, id); err != nil {
+		t.Fatalf("RestoreBackup: %v", err)
+	}
+
+	if got, _ := os.ReadFile(masterKey); string(got) != "REAL" {
+		t.Errorf("master.key = %q, want it untouched", got)
+	}
+	for _, name := range []string{"prefs.json", filepath.Join("backups", "x.tar.age")} {
+		if _, err := os.Lstat(filepath.Join(vaultDir, name)); err == nil {
+			t.Errorf("%s was restored into the vault", name)
+		}
+	}
+	if got, _ := os.ReadFile(filepath.Join(vaultDir, "metadata.age")); string(got) != "META" {
+		t.Errorf("metadata.age = %q, want META", got)
+	}
+}
