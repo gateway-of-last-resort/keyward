@@ -373,6 +373,37 @@ func TestCheckPermissions_CorrectPerms_Clean(t *testing.T) {
 	}
 }
 
+// Only group/other bits make a private key a finding: 0400 is stricter than
+// 0600, and flagging it told the user to loosen the mode.
+func TestCheckPermissions_ByMode(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX permission bits are synthetic on Windows")
+	}
+	tests := []struct {
+		mode     os.FileMode
+		critical bool
+	}{
+		{0600, false},
+		{0400, false},
+		{0640, true},
+		{0604, true},
+		{0644, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.mode.String(), func(t *testing.T) {
+			k := baseKey(t)
+			if err := os.Chmod(k.PrivateKeyPath, tt.mode); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(k.PrivateKeyPath, 0600) })
+
+			if got := hasSeverity(checkPermissions(k), Critical); got != tt.critical {
+				t.Errorf("mode %04o: critical = %v, want %v", tt.mode, got, tt.critical)
+			}
+		})
+	}
+}
+
 func TestCheckPermissions_PublicOnly_NoCheck(t *testing.T) {
 	k := baseKey(t)
 	k.IsPublicOnly = true

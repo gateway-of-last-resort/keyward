@@ -182,16 +182,14 @@ func checkPermissions(key keys.Key) []AuditResult {
 				Message:  "Private key does not exist or damaged",
 				Fix:      "Make sure file exists and not damaged",
 			})
-		} else if posixPermsEnforceable() && stat.Mode().Perm() != 0600 {
-			// On Windows the mode is synthesized and never equals 0600, so a
-			// POSIX-bit comparison would flag every key Critical regardless of
-			// the real ACL; posixPermsEnforceable() gates it off there and
-			// checkPlatformPermissionModel explains the model once instead.
+		} else if posixPermsEnforceable() && stat.Mode().Perm()&0o077 != 0 {
+			// Only group/other access matters, as for ssh itself: a read-only
+			// 0400 key is stricter than 0600, not a finding.
 			results = append(results, AuditResult{
 				KeyPath:  key.PrivateKeyPath,
 				Severity: Critical,
 				Category: CategoryKey,
-				Message:  "Permissions must be 0600",
+				Message:  "Private key is accessible by group/others",
 				Fix:      "chmod 600 " + key.PrivateKeyPath,
 			})
 		}
