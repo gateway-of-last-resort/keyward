@@ -347,6 +347,11 @@ func newCheckSSHDirPermissions(dir string) SystemCheck {
 func checkSSHAgent() []AuditResult {
 	var results []AuditResult
 
+	// The Windows OpenSSH agent listens on a named pipe and sets no
+	// SSH_AUTH_SOCK, so the variable says nothing about it there.
+	if runtime.GOOS == "windows" {
+		return nil
+	}
 	if os.Getenv("SSH_AUTH_SOCK") == "" {
 		results = append(results, AuditResult{
 			Severity: Info,
