@@ -37,6 +37,9 @@ type settingsModel struct {
 	newInput  textinput.Model
 	confInput textinput.Model
 	passFocus int // 0 = old, 1 = new, 2 = conf
+	// changing is set while a password change runs, so a second Enter cannot
+	// start another one against the same file.
+	changing bool
 
 	// ssh dir field — edited inline in the menu (no separate screen)
 	sshDirInput   textinput.Model
@@ -108,6 +111,7 @@ func (m settingsModel) update(msg tea.Msg) (settingsModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case vaultErrMsg:
 		// password-change failure
+		m.changing = false
 		m.formErr = msg.err
 		m.oldInput.SetValue("")
 		m.oldInput.Focus()
@@ -117,11 +121,15 @@ func (m settingsModel) update(msg tea.Msg) (settingsModel, tea.Cmd) {
 		return m, nil
 
 	case settingsPasswordChangedMsg:
+		m.changing = false
 		m.step = settingsMenu
 		m = m.clearPassInputs()
 		return m, showStatus(statusSuccess, "master password changed")
 
 	case tea.KeyMsg:
+		if m.changing {
+			return m, nil
+		}
 		m.formErr = nil
 		switch m.step {
 		case settingsMenu:
@@ -302,6 +310,7 @@ func (m settingsModel) submitChangePass() (settingsModel, tea.Cmd) {
 	}
 
 	masterKeyPath := m.masterKeyPath
+	m.changing = true
 	return m, func() tea.Msg {
 		if err := crypto.ChangeMasterKeyPassword(masterKeyPath, old, nw); err != nil {
 			return vaultErrMsg{err}
