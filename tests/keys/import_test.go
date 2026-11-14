@@ -247,3 +247,64 @@ func TestImportKey_ForceResetsMode(t *testing.T) {
 		t.Errorf("imported key mode = %04o, want 0600", got)
 	}
 }
+
+// A forced import that cannot install the public half must leave the key it
+// was about to replace in place, whether the .pub is refused up front (a
+// symlink) or only when it is renamed into place (a directory).
+func TestImportKey_ForceFailureKeepsExistingKey(t *testing.T) {
+	tests := []struct {
+		name  string
+		block func(t *testing.T, pub string)
+	}{
+		{"symlinked pub", func(t *testing.T, pub string) {
+			if runtime.GOOS == "windows" {
+				t.Skip("creating symlinks needs elevated rights on Windows")
+			}
+			if err := os.Symlink(filepath.Join(t.TempDir(), "elsewhere"), pub); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"pub is a directory", func(t *testing.T, pub string) {
+			if err := os.Mkdir(pub, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(pub, "x"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dest := t.TempDir()
+			if _, err := keys.ImportKey(dest, makeSourceKey(t, "id_work"), keys.ImportOptions{}); err != nil {
+				t.Fatalf("first import: %v", err)
+			}
+			destPriv := filepath.Join(dest, "id_work")
+			before, err := os.ReadFile(destPriv)
+			if err != nil {
+				t.Fatal(err)
+			}
+			destPub := destPriv + ".pub"
+			mustRemove(t, destPub)
+			tt.block(t, destPub)
+
+			if _, err := keys.ImportKey(dest, makeSourceKey(t, "id_work"), keys.ImportOptions{Overwrite: true}); err == nil {
+				t.Fatal("import over a blocked .pub should fail")
+			}
+
+			after, err := os.ReadFile(destPriv)
+			if err != nil {
+				t.Fatalf("existing private key is gone: %v", err)
+			}
+			if string(after) != string(before) {
+				t.Error("existing private key was replaced by a failed import")
+			}
+			entries, _ := os.ReadDir(dest)
+			for _, e := range entries {
+				if e.Name() != "id_work" && e.Name() != "id_work.pub" {
+					t.Errorf("leftover file after a failed import: %s", e.Name())
+				}
+			}
+		})
+	}
+}

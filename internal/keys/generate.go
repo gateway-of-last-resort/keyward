@@ -111,136 +111,59 @@ func GenerateKeys(dir string, opts GenerateOptions) (Key, error) {
 	}
 
 	var (
-		privPem   []byte
-		pubPem    []byte
-		sshPub    ssh.PublicKey
-		bitSize   int
-		errPubKey error
+		signer  any
+		public  any
+		bitSize int
 	)
-
 	switch opts.Algorithm {
 	case AlgorithmEd25519:
-		// generate ed25519
-		bitSize = 256
-
 		edPub, edPriv, err := ed25519.GenerateKey(rand.Reader)
 		if err != nil {
 			return Key{}, err
 		}
-
-		var privBlock *pem.Block
-
-		if len(opts.Passphrase) != 0 {
-			privBlock, err = ssh.MarshalPrivateKeyWithPassphrase(edPriv, opts.Comment, opts.Passphrase)
-		} else {
-			privBlock, err = ssh.MarshalPrivateKey(edPriv, opts.Comment)
-		}
-
-		if err != nil {
-			return Key{}, err
-		}
-		privPem = pem.EncodeToMemory(privBlock)
-
-		sshPub, errPubKey = ssh.NewPublicKey(edPub)
-		if errPubKey != nil {
-			return Key{}, errPubKey
-		}
-
-		pubPem = ssh.MarshalAuthorizedKey(sshPub)
+		signer, public, bitSize = edPriv, edPub, 256
 
 	case AlgorithmRSA:
 		if opts.BitSize == 0 {
 			opts.BitSize = 4096
 		}
-
 		if opts.BitSize < 2048 {
 			return Key{}, fmt.Errorf("%w, your input: %d", ErrBitSizeTooSmall, opts.BitSize)
 		}
-
-		bitSize = opts.BitSize
-
 		rsaPriv, err := rsa.GenerateKey(rand.Reader, opts.BitSize)
 		if err != nil {
 			return Key{}, err
 		}
-
-		var privBlock *pem.Block
-
-		if len(opts.Passphrase) != 0 {
-			privBlock, err = ssh.MarshalPrivateKeyWithPassphrase(rsaPriv, opts.Comment, opts.Passphrase)
-		} else {
-			privBlock, err = ssh.MarshalPrivateKey(rsaPriv, opts.Comment)
-		}
-		if err != nil {
-			return Key{}, err
-		}
-		privPem = pem.EncodeToMemory(privBlock)
-
-		sshPub, errPubKey = ssh.NewPublicKey(&rsaPriv.PublicKey)
-		if errPubKey != nil {
-			return Key{}, errPubKey
-		}
-		pubPem = ssh.MarshalAuthorizedKey(sshPub)
-
+		signer, public, bitSize = rsaPriv, &rsaPriv.PublicKey, opts.BitSize
 	}
 
-	if privPem == nil {
-		return Key{}, ErrEncodePrivateKey
+	var privBlock *pem.Block
+	var err error
+	if len(opts.Passphrase) != 0 {
+		privBlock, err = ssh.MarshalPrivateKeyWithPassphrase(signer, opts.Comment, opts.Passphrase)
+	} else {
+		privBlock, err = ssh.MarshalPrivateKey(signer, opts.Comment)
 	}
+	if err != nil {
+		return Key{}, fmt.Errorf("%w: %w", ErrEncodePrivateKey, err)
+	}
+	privPem := pem.EncodeToMemory(privBlock)
+	defer crypto.ZeroBytes(privPem)
 
+	sshPub, err := ssh.NewPublicKey(public)
+	if err != nil {
+		return Key{}, err
+	}
+	pubPem := ssh.MarshalAuthorizedKey(sshPub)
 	if opts.Comment != "" {
 		pubPem = []byte(strings.TrimSpace(string(pubPem)) + " " + opts.Comment + "\n")
 	}
 
-	filePriv, err := openKeyFile(privatePath, opts.Overwrite, 0600)
-
-	if err != nil {
-		return Key{}, fmt.Errorf("%w: %s", ErrCreateFailed, privatePath)
-	}
-
-	cleanup := func() {
-		removeErr := errors.Join(os.Remove(privatePath), os.Remove(publicPath))
-		_ = removeErr
-	}
-
-	_, err = filePriv.Write(privPem)
-	if err != nil {
-		_ = filePriv.Close()
-		cleanup()
-		return Key{}, fmt.Errorf("%w: %s", ErrWriteFailed, privatePath)
-	}
-
-	if err := filePriv.Sync(); err != nil {
-		_ = filePriv.Close()
-		cleanup()
-		return Key{}, fmt.Errorf("%w: %s", ErrWriteFailed, privatePath)
-	}
-	if err := filePriv.Close(); err != nil {
-		cleanup()
-		return Key{}, fmt.Errorf("%w: %s", ErrWriteFailed, privatePath)
-	}
-
-	filePub, err := openKeyFile(publicPath, opts.Overwrite, 0644)
-	if err != nil {
-		cleanup()
-		return Key{}, fmt.Errorf("%w: %s", ErrCreateFailed, publicPath)
-	}
-
-	_, err = filePub.Write(pubPem)
-	if err != nil {
-		_ = filePub.Close()
-		cleanup()
-		return Key{}, fmt.Errorf("%w: %s", ErrWriteFailed, publicPath)
-	}
-
-	if err := filePub.Sync(); err != nil {
-		_ = filePub.Close()
-		cleanup()
-		return Key{}, fmt.Errorf("%w: %s", ErrWriteFailed, publicPath)
-	}
-	if err := filePub.Close(); err != nil {
-		cleanup()
-		return Key{}, fmt.Errorf("%w: %s", ErrWriteFailed, publicPath)
+	if err := writeKeyPair(privatePath, privPem, publicPath, pubPem, opts.Overwrite); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return Key{}, fmt.Errorf("%w: %s", ErrKeyAlreadyExists, opts.Filename)
+		}
+		return Key{}, fmt.Errorf("%w: %w", ErrWriteFailed, err)
 	}
 
 	return Key{
@@ -255,30 +178,4 @@ func GenerateKeys(dir string, opts GenerateOptions) (Key, error) {
 		BitSize:        bitSize,
 		Comment:        opts.Comment,
 	}, nil
-}
-
-// openKeyFile opens path for writing new key material without following a
-// final-component symlink. When overwrite is false it uses O_EXCL, which fails
-// if anything (including a symlink) already exists at path — closing the
-// symlink-follow and the Stat/Open TOCTOU window. When overwrite is true it
-// truncates an existing regular file but refuses a symlink via an explicit
-// Lstat plus O_NOFOLLOW so a race-planted link can't redirect the write.
-func openKeyFile(path string, overwrite bool, perm os.FileMode) (*os.File, error) {
-	if !overwrite {
-		return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
-	}
-	if fi, err := os.Lstat(path); err == nil && fi.Mode()&os.ModeSymlink != 0 {
-		return nil, fmt.Errorf("%w: %s is a symlink", ErrCreateFailed, path)
-	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|oNoFollow, perm)
-	if err != nil {
-		return nil, err
-	}
-	// OpenFile applies perm only when it creates the file; an existing one keeps
-	// its mode, so a private key written over a 0644 file would stay readable.
-	if err := f.Chmod(perm); err != nil {
-		_ = f.Close()
-		return nil, err
-	}
-	return f, nil
 }
