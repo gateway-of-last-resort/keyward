@@ -39,7 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   place other files there, including a replacement `master.key`.
 - **Saving the config no longer discards changes made outside Keyward.** A file
   edited by another program while the editor was open was overwritten with the
-  editor's older copy.
+  editor's older copy. The editor now asks before overwriting it.
 - **Blank lines and commented-out lines keep the file's line endings.** In a
   CRLF config a bare-LF blank line was rewritten on every save, and a line that
   was edited and then commented out was written with a bare LF and no indent.
