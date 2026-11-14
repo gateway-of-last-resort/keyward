@@ -201,6 +201,10 @@ a few things differently there. This is by design, not a gap.
   on Unix to refuse a pre-planted symlink. Windows has no `O_NOFOLLOW`; the
   `O_EXCL` exclusive-create guard still applies, and the symlink threat model
   differs there.
+- **ssh-agent is not reached.** Keyward talks to the agent over the Unix socket
+  in `SSH_AUTH_SOCK`. The Windows OpenSSH agent listens on a named pipe instead,
+  so `keyward agent` and the "add to agent" action report no agent there, and
+  the audit does not check for one.
 
 ## Verifying releases
 
