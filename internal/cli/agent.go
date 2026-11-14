@@ -98,6 +98,7 @@ func cmdAgentAdd(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		passphrase = []byte(val)
+		defer crypto.ZeroBytes(passphrase)
 	}
 	err = kagent.Add(pemBytes, passphrase, comment)
 
