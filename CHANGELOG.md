@@ -7,6 +7,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The audit no longer flags a read-only private key.** A key at `0400` is
+  stricter than `0600`, yet it was reported as Critical with the advice to
+  `chmod 600`. Only group or other access is a finding now, as for ssh itself.
+- **A backup leaves out files it could never restore.** Restore refuses any file
+  over 64 MiB and any archive over 128 MiB, but backup creation had no such
+  limits, so one stray large file in `~/.ssh` produced archives that failed to
+  restore. Such a file is now skipped and named in the result, and an archive
+  over the limit is not written.
+- **Backup and restore errors say what went wrong** instead of a bare
+  "failed to restore backup file".
+- **On Windows the audit no longer reports "ssh-agent not running".** The
+  OpenSSH agent there listens on a named pipe that Keyward does not use; see
+  the Windows notes in SECURITY.md.
+- **More ssh_config keywords are recognized,** among them `TCPKeepAlive`,
+  `UseKeychain`, `ConnectionAttempts`, `GlobalKnownHostsFile` and `IPQoS`. A
+  commented-out line with one of them could not be switched back on.
+
+### Fixed
+
+- **Restore keeps symlinks.** A `~/.ssh/config` linked into a dotfiles tree was
+  replaced by a regular file; it is now restored into the file the link points
+  to, as a config save already did.
+- **Restore keeps file modification times,** so restored keys no longer look
+  newly created to the key-age check.
+- **Restore writes only `metadata.age` into the vault.** A crafted archive could
+  place other files there, including a replacement `master.key`.
+- **Saving the config no longer discards changes made outside Keyward.** A file
+  edited by another program while the editor was open was overwritten with the
+  editor's older copy.
+- **Blank lines and commented-out lines keep the file's line endings.** In a
+  CRLF config a bare-LF blank line was rewritten on every save, and a line that
+  was edited and then commented out was written with a bare LF and no indent.
+- **`keyward import --force` cannot lose the key it replaces.** If the public
+  half could not be written, the existing private key had already been
+  overwritten and was then removed.
+- **Control characters in config parameters, backup file names and messages are
+  not sent to the terminal.** Host patterns and comments were already cleaned;
+  parameter keys and values were not.
+- **An unreadable `~/.ssh/config` is reported by the audit** instead of being
+  treated as absent, which skipped every config check without a word.
+- **A failed metadata reload after a restore is reported,** and nothing is saved
+  over the restored file until Keyward is restarted. A failed save of the SSH
+  directory setting is reported too.
+- **A second Enter during a master password change is ignored.** It started
+  another change against the same file and could end in a false "wrong
+  password".
+
 ## [1.1.0] - 2026-10-22
 
 Fixes from a full code review of 1.0.3, several of which could lose or corrupt
