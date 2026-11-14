@@ -1277,15 +1277,29 @@ func TestConfig_AddParam(t *testing.T) { // §8.6
 	}
 }
 
+// A keyword missing from the dictionary is added as written, with a notice:
+// OpenSSH gains keywords faster than the dictionary does.
 func TestConfig_AddParamUnknownKeyword(t *testing.T) { // §8.7
 	cfg, dir := loadConfig(t)
 	m := newConfigModel(cfg, dir)
 	m, _ = m.update(k("enter"))
 	m, _ = m.update(k("a"))
 	m, _ = m.update(k("Foobar"))
+	m, cmd := m.update(k("enter"))
+	if m.addParamErr != "" {
+		t.Fatalf("unknown keyword was rejected: %q", m.addParamErr)
+	}
+	if cmd == nil {
+		t.Fatal("expected a notice about the unknown keyword")
+	}
+	if msg, ok := cmd().(statusMsg); !ok || msg.level != statusNotice || !strings.Contains(msg.text, "Foobar") {
+		t.Fatalf("notice = %#v, want a statusNotice naming the keyword", cmd())
+	}
+
+	m, _ = m.update(k("baz"))
 	m, _ = m.update(k("enter"))
-	if !strings.Contains(m.addParamErr, "unknown SSH keyword") {
-		t.Fatalf("expected unknown-keyword error; got %q", m.addParamErr)
+	if vals, ok := config.GetParam(&m.cfg.Blocks[0], "Foobar"); !ok || vals[0] != "baz" {
+		t.Fatalf("Foobar baz not added; got %v", vals)
 	}
 }
 

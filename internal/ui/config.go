@@ -132,9 +132,6 @@ func validateParamKey(key string) error {
 	if key == "" || strings.ContainsAny(key, " \t") {
 		return fmt.Errorf("key must be a single word (e.g. IdentityFile)")
 	}
-	if !config.IsValidSSHKeyword(key) {
-		return fmt.Errorf("unknown SSH keyword %q", key)
-	}
 	if config.IsBlockKeyword(key) {
 		return fmt.Errorf("%s starts a new block; add it with 'a' in the Hosts pane", key)
 	}
@@ -277,7 +274,10 @@ func (m configModel) update(msg tea.Msg) (configModel, tea.Cmd) {
 			if m.paneRight && m.blockCursor < len(m.cfg.Blocks) {
 				blk := &m.cfg.Blocks[m.blockCursor]
 				if idx := paramTokenIdx(blk, m.paramCursor); idx >= 0 {
-					config.ToggleAt(blk, idx)
+					if !config.ToggleAt(blk, idx) {
+						return m, showStatus(statusNotice,
+							"this comment does not start with a known ssh_config keyword, so it stays a comment")
+					}
 					m.cfg.Modified = true
 				}
 			}
@@ -438,6 +438,10 @@ func (m configModel) updateAddParam(msg tea.KeyMsg) (configModel, tea.Cmd) {
 			m.addParamInputs[0].Blur()
 			m.addParamFocus = 1
 			m.addParamInputs[1].Focus()
+			if !config.IsValidSSHKeyword(key) {
+				return m, showStatus(statusNotice, fmt.Sprintf(
+					"%s is not a keyword Keyward knows; it will be added as written", key))
+			}
 			return m, nil
 		}
 		key := strings.TrimSpace(m.addParamInputs[0].Value())

@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **More ssh_config keywords are recognized,** among them `TCPKeepAlive`,
   `UseKeychain`, `ConnectionAttempts`, `GlobalKnownHostsFile` and `IPQoS`. A
   commented-out line with one of them could not be switched back on.
+- **An unknown keyword is a notice, not an error.** The config editor adds a
+  keyword it does not know as written and says so, instead of refusing it.
 
 ### Fixed
 
