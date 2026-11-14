@@ -160,10 +160,23 @@ func rotateBackup(dir string) error {
 // removed. Callers should report it as a warning, not as a failed save.
 var ErrPruneFailed = errors.New("config saved, but old backups could not be removed")
 
-// Save serialises c to disk, creates backups, rotates old backup copies, and clears Modified.
+// ErrChangedOnDisk means the file no longer holds what was loaded from it:
+// something else wrote it in the meantime, and saving would discard that.
+var ErrChangedOnDisk = errors.New("config changed on disk since it was loaded")
+
+// Save writes c to disk like Overwrite, unless the file was modified since it
+// was loaded, in which case nothing is written and ErrChangedOnDisk is returned.
+func Save(c *Config) error {
+	if current, err := os.ReadFile(c.Path); err == nil && !bytes.Equal(current, c.Original) {
+		return ErrChangedOnDisk
+	}
+	return Overwrite(c)
+}
+
+// Overwrite serialises c to disk, creates backups, rotates old backup copies, and clears Modified.
 // Once the file is written the save has happened: a pruning failure after that
 // comes back wrapped in ErrPruneFailed with Modified and Original already updated.
-func Save(c *Config) error {
+func Overwrite(c *Config) error {
 	data := Serialize(c)
 	if err := saveFile(c.Path, data); err != nil {
 		return err
