@@ -37,6 +37,18 @@ var validSSHKeywords = map[string]struct{}{
 	"proxyusefdpass": {}, "clearallforwardings": {}, "escapechar": {},
 	"forwardx11timeout": {}, "ignoreunknown": {}, "revokedhostkeys": {},
 	"syslogfacility": {}, "tunneldevice": {}, "casignaturealgorithms": {},
+	"tcpkeepalive": {}, "connectionattempts": {}, "globalknownhostsfile": {},
+	"ipqos": {}, "logverbose": {}, "sessiontype": {}, "stdinnull": {},
+	"forkafterauthentication": {}, "knownhostscommand": {}, "requiredrsasize": {},
+	"channeltimeout": {}, "obscurekeystroketiming": {}, "tag": {},
+	"bindinterface": {}, "permitremoteopen": {}, "enablesshkeysign": {},
+	"kbdinteractivedevices": {}, "nohostauthenticationforlocalhost": {},
+	"versionaddendum": {}, "refuseconnection": {}, "warnweakcrypto": {},
+	// Apple's ssh only.
+	"usekeychain": {},
+	// Deprecated spellings ssh still accepts.
+	"pubkeyacceptedkeytypes": {}, "hostbasedkeytypes": {},
+	"challengeresponseauthentication": {},
 }
 
 func isValidSSHKeyword(key string) bool {
@@ -56,6 +68,7 @@ func IsBlockKeyword(key string) bool {
 
 var numericKeys = map[string]struct{}{
 	"port": {}, "serveraliveinterval": {}, "serveralivecountmax": {}, "connecttimeout": {},
+	"connectionattempts": {},
 }
 
 var boolKeys = map[string]struct{}{
@@ -65,6 +78,7 @@ var boolKeys = map[string]struct{}{
 	"hashknownhosts": {}, "checkhostip": {}, "gssapiauthentication": {},
 	"gssapidelegatecredentials": {}, "hostbasedauthentication": {},
 	"pubkeyauthentication": {}, "passwordauthentication": {},
+	"tcpkeepalive": {}, "usekeychain": {}, "identitiesonly": {},
 }
 
 // yesNoAskKeys accept "ask"/"confirm" in addition to yes/no, so they are not
