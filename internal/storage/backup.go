@@ -302,6 +302,20 @@ func RestoreBackup(backupPath, sshDir, vaultDir string, identity age.Identity) e
 			continue
 		}
 
+		// A symlinked target (dotfiles managers link ~/.ssh/config) is restored
+		// into the file it points to, so the link survives. A dangling link has
+		// nothing to keep and is replaced.
+		if resolved, err := fsutil.ResolveSymlink(targetPath); err == nil {
+			targetPath = resolved
+		} else {
+			_ = os.Remove(targetPath)
+		}
+		// A directory now stands where the archive has a file: moving it aside
+		// would break the entries under it, so the directory wins.
+		if fi, err := os.Stat(targetPath); err == nil && fi.IsDir() {
+			continue
+		}
+
 		moved := false
 		if _, statErr := os.Stat(targetPath); !errors.Is(statErr, os.ErrNotExist) {
 			if err := os.Rename(targetPath, targetPath+".pre-restore"); err != nil {
