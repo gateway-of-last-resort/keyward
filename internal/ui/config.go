@@ -617,7 +617,7 @@ func (m configModel) view() string {
 		unsaved = "  " + unsavedStyle.Render("[unsaved]")
 	}
 	sb.WriteString(sectionHeaderStyle.Width(m.width).Render(
-		"SSH Config  "+dimStyle.Render(m.cfg.Path)+unsaved,
+		"SSH Config  "+dimStyle.Render(safeDisplay(m.cfg.Path))+unsaved,
 	) + "\n\n")
 
 	leftW, rightW := m.paneWidths()
@@ -812,6 +812,8 @@ func (m configModel) renderParams(width int) string {
 
 	for i := start; i < end; i++ {
 		t := tokens[i]
+		// Key and value are free text off disk, like the comment rows below.
+		t.Key, t.Value = safeDisplay(t.Key), safeDisplay(t.Value)
 		isCursor := i == m.paramCursor
 		isEditing := m.editing && isCursor
 
