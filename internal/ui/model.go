@@ -556,7 +556,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// restart and the next metadata Save clobbers the just-restored file
 			// with the stale store.
 			if m.identity != nil {
-				if s, err := storage.Load(m.vaultDir, m.identity); err == nil {
+				s, err := storage.Load(m.vaultDir, m.identity)
+				if err != nil {
+					// Without the store nothing is saved, so the stale copy in
+					// memory cannot overwrite the file that was just restored.
+					m.store = nil
+					m, statusCmd = m.setStatus(statusError,
+						"restored, but the metadata could not be reloaded (restart keyward): "+err.Error())
+				} else {
 					m.store = &s
 				}
 			}
@@ -918,7 +925,9 @@ func (m Model) savePrefs() tea.Cmd {
 	vaultDir := m.vaultDir
 	sshDir := m.sshDir
 	return func() tea.Msg {
-		_ = storage.SavePrefs(vaultDir, storage.Prefs{SSHDir: sshDir})
+		if err := storage.SavePrefs(vaultDir, storage.Prefs{SSHDir: sshDir}); err != nil {
+			return errMsg{fmt.Errorf("SSH directory not saved for the next start: %w", err)}
+		}
 		return nil
 	}
 }
