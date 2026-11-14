@@ -210,7 +210,7 @@ func (m backupModel) view() string {
 	// other lists.
 	rowWidth := max(m.width-2, 1)
 	for i, b := range m.backups {
-		name := fmt.Sprintf("%-*s", rowWidth, filepath.Base(b))
+		name := fmt.Sprintf("%-*s", rowWidth, safeDisplay(filepath.Base(b)))
 		if i == m.cursor {
 			sb.WriteString(selectedRow(name) + "\n")
 		} else {

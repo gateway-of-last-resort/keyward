@@ -113,6 +113,8 @@ func (m Model) messageLines() []string {
 	if text == "" {
 		return nil
 	}
+	// Messages and questions quote file names and errors that carry them.
+	text = safeDisplay(text)
 	// Continuation lines are indented to start under the text, not the icon.
 	// One column of gutter, matching the hints bar.
 	prefix := " " + statusPrefix[level]

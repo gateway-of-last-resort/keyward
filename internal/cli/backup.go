@@ -69,15 +69,16 @@ func cmdBackup(args []string, stdout, stderr io.Writer) int {
 	finalPath := res.Path
 	if outPath != "" {
 		if err := copyToOut(res.Path, outPath); err != nil {
-			fmt.Fprintf(stderr, "keyward: backup created at %s but copy to %s failed: %v\n", res.Path, outPath, err)
+			fmt.Fprintf(stderr, "keyward: backup created at %s but copy to %s failed: %v\n",
+				displaySafe(res.Path), displaySafe(outPath), displaySafe(err.Error()))
 			return 1
 		}
 		finalPath = outPath
 	}
 
-	fmt.Fprintf(stdout, "backup written to %s\n", finalPath)
+	fmt.Fprintf(stdout, "backup written to %s\n", displaySafe(finalPath))
 	if len(res.Skipped) > 0 {
-		fmt.Fprintf(stderr, "note: skipped unreadable or oversized files: %s\n", strings.Join(res.Skipped, ", "))
+		fmt.Fprintf(stderr, "note: skipped unreadable or oversized files: %s\n", displaySafe(strings.Join(res.Skipped, ", ")))
 	}
 	if res.PruneErr != nil {
 		fmt.Fprintf(stderr, "note: could not prune old backups: %v\n", res.PruneErr)
