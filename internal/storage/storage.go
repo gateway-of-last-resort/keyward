@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -226,19 +224,4 @@ func Delete(s *Store, fingerprint string) error {
 	delete(s.Keys, fingerprint)
 
 	return nil
-}
-
-// List returns all metadata entries sorted by fingerprint.
-func List(s Store) []KeyMetadata {
-	result := make([]KeyMetadata, 0, len(s.Keys))
-
-	for _, key := range s.Keys {
-		result = append(result, key)
-	}
-
-	slices.SortFunc(result, func(a, b KeyMetadata) int {
-		return strings.Compare(a.Fingerprint, b.Fingerprint)
-	})
-
-	return result
 }

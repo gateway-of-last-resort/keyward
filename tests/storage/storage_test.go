@@ -578,36 +578,6 @@ func TestDelete_Errors(t *testing.T) {
 	}
 }
 
-// ── List ──────────────────────────────────────────────────────────────────────
-
-func TestList_SortedByFingerprint(t *testing.T) {
-	s := &storage.Store{Keys: make(map[string]storage.KeyMetadata)}
-	for _, fp := range []string{"SHA256:zzz", "SHA256:aaa", "SHA256:mmm"} {
-		if err := storage.Put(s, testMeta(fp)); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	list := storage.List(*s)
-	if len(list) != 3 {
-		t.Fatalf("want 3 keys, got %d", len(list))
-	}
-
-	want := []string{"SHA256:aaa", "SHA256:mmm", "SHA256:zzz"}
-	for i, m := range list {
-		if m.Fingerprint != want[i] {
-			t.Errorf("List[%d] = %q, want %q", i, m.Fingerprint, want[i])
-		}
-	}
-}
-
-func TestList_Empty(t *testing.T) {
-	s := storage.Store{Keys: make(map[string]storage.KeyMetadata)}
-	if list := storage.List(s); len(list) != 0 {
-		t.Errorf("want empty list, got %d items", len(list))
-	}
-}
-
 // ── CreateBackup / RestoreBackup ──────────────────────────────────────────────
 
 func TestCreateRestoreBackup_RoundTrip(t *testing.T) {

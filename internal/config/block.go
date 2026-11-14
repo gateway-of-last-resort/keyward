@@ -31,63 +31,6 @@ func GetParamWithLine(b *Block, key string) ([]ParamResult, bool) {
 	return values, len(values) > 0
 }
 
-// SetParam updates existing key tokens with values, inserting or removing tokens as needed.
-func SetParam(b *Block, key string, values []string) bool {
-	var indices []int
-
-	for i, token := range b.Tokens {
-		if token.Type == PARAM && strings.EqualFold(key, token.Key) {
-			indices = append(indices, i)
-		}
-	}
-
-	if len(indices) == 0 {
-		return false
-	}
-
-	n := min(len(indices), len(values))
-
-	for i := 0; i < n; i++ {
-		b.Tokens[indices[i]].Value = sanitize(values[i])
-		b.Tokens[indices[i]].Raw = ""
-	}
-
-	if len(values) > len(indices) {
-		insertAt := indices[len(indices)-1] + 1
-		for i := len(indices); i < len(values); i++ {
-			newToken := Token{
-				Type:  PARAM,
-				Key:   key,
-				Value: sanitize(values[i]),
-				Sep:   " ",
-				Raw:   "",
-			}
-			b.Tokens = slices.Insert(b.Tokens, insertAt, newToken)
-			insertAt++
-		}
-	}
-	if len(indices) > len(values) {
-		for i := len(indices) - 1; i >= len(values); i-- {
-			b.Tokens = slices.Delete(b.Tokens, indices[i], indices[i]+1)
-		}
-	}
-
-	return true
-}
-
-// RemoveParam removes the first occurrence of key from b.
-// Note: a key may appear multiple times in a valid SSH config (e.g. IdentityFile); only the first is removed.
-func RemoveParam(b *Block, key string) bool {
-
-	for i, token := range b.Tokens {
-		if token.Type == PARAM && strings.EqualFold(key, token.Key) {
-			b.Tokens = slices.Delete(b.Tokens, i, i+1)
-			return true
-		}
-	}
-	return false
-}
-
 // AddParam appends a new key/value token after the last existing parameter in b.
 func AddParam(b *Block, key string, value string) {
 	var idx int
@@ -135,17 +78,6 @@ func RenameHost(b *Block, pattern string) {
 		}
 	}
 	b.Pattern = pattern
-}
-
-// ToggleLine comments out a PARAM line or restores a COMMENT line back to PARAM.
-// Returns false if the line cannot be toggled (HOST, MATCH, EMPTY, or unparseable comment).
-func ToggleLine(b *Block, lineNum int) bool {
-	for i := range b.Tokens {
-		if b.Tokens[i].LineNum == lineNum {
-			return toggleAt(b, i)
-		}
-	}
-	return false
 }
 
 // ToggleAt toggles the token at index idx (0-based into b.Tokens).

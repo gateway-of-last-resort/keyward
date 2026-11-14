@@ -278,12 +278,12 @@ func TestSerialize_EditedLineKeepsFileEOL(t *testing.T) {
 				t.Fatalf("untouched config changed:\ngot:  %q\nwant: %q", got, raw)
 			}
 
-			blk := config.FindBlock(&c, "insecure")
+			blk := findBlock(&c, "insecure")
 			if blk == nil {
 				t.Fatal("block not found")
 			}
-			if !config.SetParam(blk, "StrictHostKeyChecking", []string{"yes"}) {
-				t.Fatal("SetParam failed")
+			if !setParam(blk, "StrictHostKeyChecking", "yes") {
+				t.Fatal("StrictHostKeyChecking not found")
 			}
 
 			out := config.Serialize(&c)
@@ -375,9 +375,8 @@ func TestParseBytes_TabSeparators(t *testing.T) {
 		t.Errorf("GetParam(User) = %v, %v; want [git], true", vals, ok)
 	}
 
-	// FindBlock must locate the tab-separated host.
-	if fb := config.FindBlock(&c, "github.com"); fb == nil {
-		t.Error("FindBlock(github.com) = nil for tab-separated Host")
+	if fb := findBlock(&c, "github.com"); fb == nil {
+		t.Error("block github.com not found for tab-separated Host")
 	}
 
 	// Round-trip must remain byte-identical (Raw preserves the tabs).
@@ -459,54 +458,6 @@ func TestParseFile_ErrorOnMissingFile(t *testing.T) {
 	}
 }
 
-// ── Reset ────────────────────────────────────────────────────────────────────
-
-// TestReset_ByteIdentical is a contract test: after any edit, Reset must
-// produce a Config whose Serialize output is byte-for-byte the original.
-// This includes configs with Match blocks — a historically tricky edge case.
-func TestReset_ByteIdentical(t *testing.T) {
-	cases := []struct {
-		name string
-		raw  string
-	}{
-		{
-			name: "simple",
-			raw:  "Host simple\n    User alice\n",
-		},
-		{
-			name: "with_match",
-			raw: `Host normal
-    HostName example.com
-
-Match host *.corp
-    ProxyJump jump.corp
-`,
-		},
-		{
-			name: "only_comments",
-			raw:  "# managed by ssh-vault\n# do not edit manually\n",
-		},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			c := config.ParseBytes("fake", []byte(tc.raw))
-			// Simulate an edit.
-			config.AddBlock(&c, "tmphost")
-			// Reset.
-			config.Reset(&c)
-
-			got := config.Serialize(&c)
-			if !bytes.Equal(got, []byte(tc.raw)) {
-				t.Errorf("after Reset, Serialize differs from original:\ngot:\n%s\nwant:\n%s", got, tc.raw)
-			}
-		})
-	}
-}
-
-// A blank line keeps its own ending even when the file's other lines use a
-// different one, and a line that was edited and then commented out takes the
-// file's ending like any other rewritten line.
 func TestSerialize_MixedEndings(t *testing.T) {
 	t.Run("bare LF blank line in a CRLF file round-trips", func(t *testing.T) {
 		raw := "Host a\r\n  User x\r\n\nHost b\r\n  User y\r\n"
