@@ -97,6 +97,7 @@ func tokenize(data []byte) []Token {
 				tokens[i].LineNum = i + 1
 			}
 		}
+		tokens[i].fromFile = raw != "" || i < len(lines)-1
 	}
 	return tokens
 }
