@@ -1333,15 +1333,21 @@ func TestConfig_PortValidation(t *testing.T) { // §8.8
 	}
 }
 
-// §8.9 — ForwardAgent/AddKeysToAgent accept ask/confirm in addition to yes/no.
+// §8.9: ForwardAgent takes yes, no, a socket path or a $VARIABLE; AddKeysToAgent
+// takes yes, no, ask, confirm or a lifetime.
 func TestConfig_ForwardAgentAccepts(t *testing.T) {
-	for _, v := range []string{"yes", "no", "ask"} {
+	for _, v := range []string{"yes", "no", "$SSH_AUTH_SOCK", "~/.ssh/agent.sock"} {
 		if err := config.ValidateParamValue("ForwardAgent", v); err != nil {
 			t.Fatalf("ForwardAgent=%q should be valid; got %v", v, err)
 		}
 	}
-	if err := config.ValidateParamValue("AddKeysToAgent", "confirm"); err != nil {
-		t.Fatalf("AddKeysToAgent=confirm should be valid; got %v", err)
+	for _, v := range []string{"yes", "ask", "confirm", "1h", "confirm 30m"} {
+		if err := config.ValidateParamValue("AddKeysToAgent", v); err != nil {
+			t.Fatalf("AddKeysToAgent=%q should be valid; got %v", v, err)
+		}
+	}
+	if err := config.ValidateParamValue("AddKeysToAgent", "maybe"); err == nil {
+		t.Fatal("AddKeysToAgent=maybe should be rejected")
 	}
 	if err := config.ValidateParamValue("ForwardAgent", "maybe"); err == nil {
 		t.Fatal("ForwardAgent=maybe should be rejected")

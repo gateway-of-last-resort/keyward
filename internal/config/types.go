@@ -44,15 +44,19 @@ type Config struct {
 	Original []byte
 }
 
+// ValidationResult is one finding of ValidateBlock or ValidateConfig. TokenIdx
+// is the index into Block.Tokens of the line it is about.
 type ValidationResult struct {
-	Block   *Block
-	Line    int
-	Field   string
-	Message string
-	Level   ValidationLevel
+	Block    *Block
+	TokenIdx int
+	Line     int
+	Field    string
+	Message  string
+	Level    ValidationLevel
 }
 
 type ParamResult struct {
 	Value string
 	Line  int
+	Index int // into Block.Tokens
 }

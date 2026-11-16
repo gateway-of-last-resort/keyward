@@ -81,12 +81,6 @@ var boolKeys = map[string]struct{}{
 	"tcpkeepalive": {}, "usekeychain": {}, "identitiesonly": {},
 }
 
-// yesNoAskKeys accept "ask"/"confirm" in addition to yes/no, so they are not
-// validated as strict booleans (e.g. ForwardAgent yes|no|ask, AddKeysToAgent yes|no|ask|confirm).
-var yesNoAskKeys = map[string]struct{}{
-	"forwardagent": {}, "addkeystoagent": {},
-}
-
 // ValidateParamValue returns a non-nil error if val is not acceptable for the given SSH keyword.
 // Returns nil for unknown keys or keys with free-form values.
 func ValidateParamValue(key, val string) error {
@@ -116,11 +110,18 @@ func ValidateParamValue(key, val string) error {
 			return fmt.Errorf("%s must be yes or no", key)
 		}
 	}
-	if _, ok := yesNoAskKeys[low]; ok {
-		switch strings.ToLower(val) {
-		case "yes", "no", "ask", "confirm":
+	switch low {
+	case "forwardagent":
+		if !validForwardAgent(val) {
+			return fmt.Errorf("%s must be yes, no, an agent socket path or a $VARIABLE", key)
+		}
+	case "addkeystoagent":
+		// yes, no, ask, confirm, or a lifetime such as "1h", alone or after confirm.
+		switch first := strings.ToLower(strings.Fields(val)[0]); {
+		case first == "yes", first == "no", first == "ask", first == "confirm":
+		case first[0] >= '0' && first[0] <= '9':
 		default:
-			return fmt.Errorf("%s must be yes, no, ask or confirm", key)
+			return fmt.Errorf("%s must be yes, no, ask, confirm or a lifetime like 1h", key)
 		}
 	}
 	return nil

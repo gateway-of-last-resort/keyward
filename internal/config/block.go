@@ -22,9 +22,9 @@ func GetParam(b *Block, key string) ([]string, bool) {
 func GetParamWithLine(b *Block, key string) ([]ParamResult, bool) {
 	var values []ParamResult
 
-	for _, token := range b.Tokens {
+	for i, token := range b.Tokens {
 		if token.Type == PARAM && strings.EqualFold(key, token.Key) {
-			values = append(values, ParamResult{Value: token.Value, Line: token.LineNum})
+			values = append(values, ParamResult{Value: token.Value, Line: token.LineNum, Index: i})
 		}
 	}
 
