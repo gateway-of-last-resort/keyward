@@ -32,15 +32,9 @@ type Env struct {
 // then parses the keys and config. A missing ~/.ssh or config file is tolerated,
 // mirroring the TUI entrypoint.
 func LoadEnv() (Env, error) {
-	home, err := osUserHomeDir()
+	sshDir, vaultDir, err := resolveDirs()
 	if err != nil {
 		return Env{}, err
-	}
-
-	vaultDir := filepath.Join(home, ".keyward")
-	sshDir := filepath.Join(home, ".ssh")
-	if prefs := storage.LoadPrefs(vaultDir); prefs.SSHDir != "" {
-		sshDir = prefs.SSHDir
 	}
 
 	allKeys, err := keys.Parse(sshDir)
@@ -54,6 +48,21 @@ func LoadEnv() (Env, error) {
 	}
 
 	return Env{Keys: allKeys, Cfg: cfg, SSHDir: sshDir, VaultDir: vaultDir}, nil
+}
+
+// resolveDirs returns the SSH and vault directories without reading anything
+// in them, for the commands that only need to know where to work.
+func resolveDirs() (sshDir, vaultDir string, err error) {
+	home, err := osUserHomeDir()
+	if err != nil {
+		return "", "", err
+	}
+	vaultDir = filepath.Join(home, ".keyward")
+	sshDir = filepath.Join(home, ".ssh")
+	if prefs := storage.LoadPrefs(vaultDir); prefs.SSHDir != "" {
+		sshDir = prefs.SSHDir
+	}
+	return sshDir, vaultDir, nil
 }
 
 // Run dispatches a subcommand. args is os.Args[1:]; version is the build version

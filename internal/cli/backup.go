@@ -35,13 +35,13 @@ func cmdBackup(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
-	env, err := LoadEnv()
+	sshDir, vaultDir, err := resolveDirs()
 	if err != nil {
 		fmt.Fprintf(stderr, "keyward: %v\n", err)
 		return 1
 	}
 
-	masterKeyPath := filepath.Join(env.VaultDir, "master.key")
+	masterKeyPath := filepath.Join(vaultDir, "master.key")
 	if !crypto.MasterKeyExists(masterKeyPath) {
 		fmt.Fprintln(stderr, "keyward: no vault found; run keyward once to set one up")
 		return 1
@@ -60,7 +60,7 @@ func cmdBackup(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	res, err := storage.CreateBackup(env.SSHDir, env.VaultDir, identity)
+	res, err := storage.CreateBackup(sshDir, vaultDir, identity)
 	if err != nil {
 		fmt.Fprintf(stderr, "keyward: %v\n", err)
 		return 1

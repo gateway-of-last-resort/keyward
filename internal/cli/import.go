@@ -36,13 +36,13 @@ func cmdImport(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	env, err := LoadEnv()
+	sshDir, _, err := resolveDirs()
 	if err != nil {
 		fmt.Fprintf(stderr, "keyward: %v\n", err)
 		return 1
 	}
 
-	key, err := keys.ImportKey(env.SSHDir, srcPath, keys.ImportOptions{Overwrite: overwrite})
+	key, err := keys.ImportKey(sshDir, srcPath, keys.ImportOptions{Overwrite: overwrite})
 	if err != nil {
 		fmt.Fprintf(stderr, "keyward: %v\n", err)
 		return 1
