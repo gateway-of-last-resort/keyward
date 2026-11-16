@@ -86,6 +86,10 @@ func CreateBackup(sshDir, vaultDir string, identity age.Identity) (BackupResult,
 		if topLevel && (tarName == "known_hosts" || tarName == "authorized_keys") {
 			return nil
 		}
+		// Temp file of an interrupted atomic write.
+		if strings.HasPrefix(d.Name(), ".tmp-") {
+			return nil
+		}
 		files = append(files, archiveEntry{path: path, tarName: tarName})
 		return nil
 	})

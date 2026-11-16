@@ -59,6 +59,16 @@ func (k Key) IdentityPath() string {
 	return k.PublicKeyPath
 }
 
+// isLeftover reports whether name is a working file an interrupted write,
+// rotation or restore can leave behind. Such a file may hold key material, but
+// it is not a key the user has.
+func isLeftover(name string) bool {
+	base := strings.TrimSuffix(name, ".pub")
+	return strings.HasPrefix(name, ".tmp-") ||
+		strings.HasSuffix(base, ".rotate-tmp") ||
+		strings.HasSuffix(base, ".pre-restore")
+}
+
 type keyPairs struct {
 	privatePath string
 	publicPath  string
@@ -85,7 +95,7 @@ func Parse(path string) ([]Key, error) {
 		}
 		filename := entry.Name()
 
-		if strings.HasSuffix(filename, ".bak") {
+		if strings.HasSuffix(filename, ".bak") || isLeftover(filename) {
 			continue
 		}
 

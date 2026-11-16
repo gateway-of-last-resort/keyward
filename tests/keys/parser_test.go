@@ -487,3 +487,38 @@ func TestParse_Paths(t *testing.T) {
 		t.Errorf("PublicKeyPath = %q, want %q", k.PublicKeyPath, wantPub)
 	}
 }
+
+// Working files of an interrupted write, rotation or restore can hold key
+// material, but they are not keys the user has and must not be listed.
+func TestParse_SkipsLeftoverWorkingFiles(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := keys.GenerateKeys(dir, generateOpts(dir, "id_real")); err != nil {
+		t.Fatal(err)
+	}
+	real, err := os.ReadFile(filepath.Join(dir, "id_real"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	realPub, err := os.ReadFile(filepath.Join(dir, "id_real.pub"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string][]byte{
+		"id_real.rotate-tmp":     real,
+		"id_real.rotate-tmp.pub": realPub,
+		"id_real.pre-restore":    real,
+		".tmp-123456":            real,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got, err := keys.Parse(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || filepath.Base(got[0].PrivateKeyPath) != "id_real" {
+		t.Fatalf("Parse listed %d keys, want only id_real: %+v", len(got), got)
+	}
+}
