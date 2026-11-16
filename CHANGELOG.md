@@ -7,8 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The config editor checks the file as you edit.** A count of errors and
+  warnings sits next to the file name, a host or line with a finding carries a
+  mark, and the message appears under the line the cursor is on. It reports an
+  out-of-range `Port`, a missing or group-readable `IdentityFile`, an invalid
+  `ForwardAgent` or `StrictHostKeyChecking` value, a repeated `Host` pattern,
+  and a value that has no effect because an earlier `Host *` or a line before
+  the first `Host` already sets it (ssh keeps the first value it finds).
+- **Find hosts with `/`** in the config editor, by pattern, `HostName` or `User`.
+- **Copy a host with `c` and reorder hosts with `J`/`K`.** Order matters to ssh
+  and could only be changed in another editor.
+- **The audit reports an expired SSH certificate,** and one that expires within
+  14 days.
+- **The audit reports two files holding the same key.** Such copies share one
+  set of tags and notes.
+- **The audit reports an ssh-agent socket that group or others can reach.**
+- **RSA has its own bit size field** in the generate form. It used to share the
+  comment field, so a key could not have both a comment and a chosen size.
+
 ### Changed
 
+- **Rotating a key with no passphrase asks first.** Leaving both fields empty
+  used to write an unencrypted key without a word.
+- **Keys with ssh's default names are not reported as unused.** `id_ed25519`,
+  `id_rsa` and the like are offered by ssh without any `IdentityFile`.
+- **`ForwardAgent` accepts a socket path or a `$VARIABLE`,** and `AddKeysToAgent`
+  accepts a lifetime such as `1h`. `ForwardAgent ask` is no longer accepted: ssh
+  has no such value and would treat it as a socket path.
+- **The search and import fields in the key list are ordinary text fields,**
+  with cursor movement, and `/` reopens the current filter for editing. They
+  and the host filter of the config editor are typed at the bottom of the
+  screen, in the message area above the key hints.
+- **Working files left by an interrupted write, rotation or restore are not
+  listed as keys** and are left out of backups.
+- **`golang.org/x/crypto` 0.59.0.**
 - **The audit no longer flags a read-only private key.** A key at `0400` is
   stricter than `0600`, yet it was reported as Critical with the advice to
   `chmod 600`. Only group or other access is a finding now, as for ssh itself.
