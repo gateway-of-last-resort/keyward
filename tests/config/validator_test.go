@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/gateway-of-last-resort/keyward/internal/config"
@@ -134,7 +135,7 @@ func TestValidateBlock_ForwardAgent_Invalid(t *testing.T) {
 }
 
 func TestValidateBlock_ForwardAgent_Valid(t *testing.T) {
-	for _, v := range []string{"yes", "no", "ask"} {
+	for _, v := range []string{"yes", "no", "$SSH_AUTH_SOCK", "~/.ssh/agent.sock", "/run/agent.sock"} {
 		b := blockWithParam(t, "ForwardAgent", v)
 		results := config.ValidateBlock(b)
 		if hasResult(results, config.LevelWarning, "ForwardAgent") {
@@ -146,16 +147,16 @@ func TestValidateBlock_ForwardAgent_Valid(t *testing.T) {
 // ── ValidateBlock: StrictHostKeyChecking ────────────────────────────────────
 
 func TestValidateBlock_StrictHostKeyChecking_Invalid(t *testing.T) {
-	b := blockWithParam(t, "StrictHostKeyChecking", "off")
+	b := blockWithParam(t, "StrictHostKeyChecking", "maybe")
 
 	results := config.ValidateBlock(b)
 	if !hasResult(results, config.LevelWarning, "StrictHostKeyChecking") {
-		t.Error("StrictHostKeyChecking=off should produce LevelWarning")
+		t.Error("StrictHostKeyChecking=maybe should produce LevelWarning")
 	}
 }
 
 func TestValidateBlock_StrictHostKeyChecking_Valid(t *testing.T) {
-	for _, v := range []string{"yes", "no", "ask", "accept-new"} {
+	for _, v := range []string{"yes", "no", "off", "ask", "accept-new"} {
 		b := blockWithParam(t, "StrictHostKeyChecking", v)
 		results := config.ValidateBlock(b)
 		if hasResult(results, config.LevelWarning, "StrictHostKeyChecking") {
@@ -177,7 +178,9 @@ func TestValidateBlock_User_Empty(t *testing.T) {
 
 // ── ValidateConfig: duplicates ───────────────────────────────────────────────
 
-func TestValidateConfig_DuplicateHost_Error(t *testing.T) {
+// Two blocks with one pattern are legal in ssh (two "Host *" are common), so a
+// repeat is worth a warning, not an error.
+func TestValidateConfig_DuplicateHost_Warning(t *testing.T) {
 	raw := `Host dupe
     HostName first.example.com
 
@@ -187,8 +190,11 @@ Host dupe
 	c := config.ParseBytes("fake", []byte(raw))
 
 	results := config.ValidateConfig(&c)
-	if !hasResult(results, config.LevelError, "Host") {
-		t.Error("duplicate Host pattern should produce LevelError")
+	if !hasResult(results, config.LevelWarning, "Host") {
+		t.Error("duplicate Host pattern should produce LevelWarning")
+	}
+	if hasResult(results, config.LevelError, "Host") {
+		t.Error("duplicate Host pattern must not be an error")
 	}
 }
 
@@ -243,5 +249,52 @@ func TestValidateConfig_DelegatesBlockValidation(t *testing.T) {
 	results := config.ValidateConfig(&c)
 	if !hasResult(results, config.LevelError, "Port") {
 		t.Error("ValidateConfig should delegate to ValidateBlock and surface Port error")
+	}
+}
+
+// ssh takes the first value it obtains for a keyword. A value set for every
+// host before a block makes the same keyword in that block dead, while the
+// usual layout (specific hosts first, Host * defaults last) is fine.
+func TestValidateConfig_ShadowedParams(t *testing.T) {
+	shadowed := func(t *testing.T, raw, field string) bool {
+		t.Helper()
+		c := config.ParseBytes("fake", []byte(raw))
+		for _, r := range config.ValidateConfig(&c) {
+			if r.Field == field && strings.HasPrefix(r.Message, "has no effect") {
+				return true
+			}
+		}
+		return false
+	}
+
+	tests := []struct {
+		name  string
+		raw   string
+		field string
+		want  bool
+	}{
+		{"defaults in a trailing Host * are the normal layout",
+			"Host a\n    User alice\n\nHost *\n    User bob\n", "User", false},
+		{"Host * above a block shadows it",
+			"Host *\n    User bob\n\nHost a\n    User alice\n", "User", true},
+		{"a global value shadows every block",
+			"Port 22\n\nHost a\n    Port 2222\n", "Port", true},
+		{"IdentityFile accumulates instead of being shadowed",
+			"Host *\n    IdentityFile ~/.ssh/a\n\nHost a\n    IdentityFile ~/.ssh/b\n", "IdentityFile", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := shadowed(t, tt.raw, tt.field); got != tt.want {
+				t.Errorf("shadowed = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestValidateBlock_ReportsTokenIndex(t *testing.T) {
+	c := config.ParseBytes("fake", []byte("Host a\n    User alice\n    Port 99999\n"))
+	results := config.ValidateBlock(&c.Blocks[0])
+	if len(results) != 1 || results[0].TokenIdx != 2 {
+		t.Fatalf("results = %+v, want one finding on token 2", results)
 	}
 }

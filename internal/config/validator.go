@@ -2,218 +2,174 @@ package config
 
 import (
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 )
 
-// ValidateBlock checks a single Host block for common misconfigurations.
+// accumulatingKeys may be given several times and every value counts, so a
+// later one is never shadowed by an earlier block.
+var accumulatingKeys = map[string]struct{}{
+	"identityfile": {}, "certificatefile": {}, "localforward": {}, "remoteforward": {},
+	"dynamicforward": {}, "sendenv": {}, "setenv": {}, "include": {}, "permitremoteopen": {},
+}
+
+// ValidateBlock checks a single block for common misconfigurations.
 func ValidateBlock(b *Block) []ValidationResult {
+	var results []ValidationResult
+	add := func(p ParamResult, field, message string, level ValidationLevel) {
+		results = append(results, ValidationResult{
+			Block: b, TokenIdx: p.Index, Line: p.Line, Field: field, Message: message, Level: level,
+		})
+	}
+	first := func(key string) (ParamResult, bool) {
+		params, found := GetParamWithLine(b, key)
+		if !found {
+			return ParamResult{}, false
+		}
+		return params[0], true
+	}
 
-	results := []ValidationResult{}
-
-	port, found := GetParamWithLine(b, "Port")
-
-	if found {
-		portInt, err := strconv.Atoi(port[0].Value)
-		if err != nil {
-			results = append(results, ValidationResult{
-				Block:   b,
-				Line:    port[0].Line,
-				Field:   "Port",
-				Message: "Port must be a number",
-				Level:   LevelError,
-			})
-		} else {
-			if portInt > 65535 || portInt < 1 {
-				results = append(results, ValidationResult{
-					Block:   b,
-					Line:    port[0].Line,
-					Field:   "Port",
-					Message: "Port must be between 1 and 65535",
-					Level:   LevelError,
-				})
-			}
+	if port, ok := first("Port"); ok {
+		n, err := strconv.Atoi(port.Value)
+		switch {
+		case err != nil:
+			add(port, "Port", "Port must be a number", LevelError)
+		case n < 1 || n > 65535:
+			add(port, "Port", "Port must be between 1 and 65535", LevelError)
 		}
 	}
 
-	identityFile, found := GetParamWithLine(b, "IdentityFile")
-	if found {
-		for _, file := range identityFile {
-
-			path, ok := ExpandPath(file.Value)
-			if !ok {
-				continue
-			}
-			stat, err := os.Stat(path)
-
-			if os.IsNotExist(err) {
-				results = append(results, ValidationResult{
-					Block:   b,
-					Line:    file.Line,
-					Field:   "IdentityFile",
-					Message: "IdentityFile does not exist",
-					Level:   LevelWarning,
-				})
-			} else if err == nil {
-				perm := stat.Mode().Perm()
-				if perm != 0600 && perm != 0400 {
-					results = append(results, ValidationResult{
-						Block:   b,
-						Line:    file.Line,
-						Field:   "IdentityFile",
-						Message: "IdentityFile permissions should be 0600 or 0400",
-						Level:   LevelWarning,
-					})
-				}
-			}
-
+	files, _ := GetParamWithLine(b, "IdentityFile")
+	for _, file := range files {
+		path, ok := ExpandPath(file.Value)
+		if !ok {
+			continue
+		}
+		stat, err := os.Stat(path)
+		switch {
+		case os.IsNotExist(err):
+			add(file, "IdentityFile", "IdentityFile does not exist", LevelWarning)
+		case err == nil && privateKeyTooOpen(path, stat.Mode().Perm()):
+			add(file, "IdentityFile", "IdentityFile is accessible by group/others", LevelWarning)
 		}
 	}
 
-	forwardAgent, found := GetParamWithLine(b, "ForwardAgent")
+	if fa, ok := first("ForwardAgent"); ok && !validForwardAgent(fa.Value) {
+		add(fa, "ForwardAgent", "ForwardAgent must be yes, no, an agent socket path or a $VARIABLE", LevelWarning)
+	}
 
-	if found {
-		value := strings.ToLower(forwardAgent[0].Value)
-		switch value {
-		case "yes", "no", "ask":
+	if shk, ok := first("StrictHostKeyChecking"); ok {
+		switch strings.ToLower(shk.Value) {
+		case "yes", "no", "off", "ask", "accept-new":
 		default:
-			results = append(results, ValidationResult{
-				Block:   b,
-				Line:    forwardAgent[0].Line,
-				Field:   "ForwardAgent",
-				Message: "ForwardAgent must be 'yes', 'no' or 'ask'",
-				Level:   LevelWarning,
-			})
+			add(shk, "StrictHostKeyChecking", "StrictHostKeyChecking must be yes, no, ask or accept-new", LevelWarning)
 		}
 	}
 
-	strictHostKeyChecking, found := GetParamWithLine(b, "StrictHostKeyChecking")
-
-	if found {
-		value := strings.ToLower(strictHostKeyChecking[0].Value)
-		switch value {
-		case "yes", "no", "ask", "accept-new":
-		default:
-			results = append(results, ValidationResult{
-				Block:   b,
-				Line:    strictHostKeyChecking[0].Line,
-				Field:   "StrictHostKeyChecking",
-				Message: "StrictHostKeyChecking must be 'yes', 'no', 'ask' or 'accept-new'",
-				Level:   LevelWarning,
-			})
-		}
-	}
-
-	user, found := GetParamWithLine(b, "User")
-	if found {
-		value := strings.TrimSpace(user[0].Value)
-		if value == "" {
-			results = append(results, ValidationResult{
-				Block:   b,
-				Line:    user[0].Line,
-				Field:   "User",
-				Message: "No user specified",
-				Level:   LevelError,
-			})
-		}
+	if user, ok := first("User"); ok && strings.TrimSpace(user.Value) == "" {
+		add(user, "User", "No user specified", LevelError)
 	}
 	return results
 }
 
-// ValidateConfig checks the full config for duplicate hosts and cross-block conflicts.
+// privateKeyTooOpen reports whether an IdentityFile is readable beyond its
+// owner. A .pub is a legitimate IdentityFile when the key lives in an agent,
+// and Windows mode bits say nothing about access.
+func privateKeyTooOpen(path string, perm os.FileMode) bool {
+	return runtime.GOOS != "windows" && !strings.HasSuffix(path, ".pub") && perm&0o077 != 0
+}
+
+func validForwardAgent(value string) bool {
+	switch strings.ToLower(value) {
+	case "yes", "no":
+		return true
+	}
+	return strings.HasPrefix(value, "/") || strings.HasPrefix(value, "~") || strings.HasPrefix(value, "$")
+}
+
+func disablesHostKeyChecking(value string) bool {
+	return strings.EqualFold(value, "no") || strings.EqualFold(value, "off")
+}
+
+// ValidateConfig checks every block and the relations between them: ssh takes
+// the first value it obtains for a keyword, so what an earlier scope sets for
+// every host silently wins over a later block.
 func ValidateConfig(c *Config) []ValidationResult {
-	results := []ValidationResult{}
+	results := ValidateBlock(&c.Global)
 
-	globalResults := ValidateBlock(&c.Global)
-	results = append(results, globalResults...)
-
-	for _, token := range c.Global.Tokens {
-		if token.Type == PARAM &&
-			strings.EqualFold(token.Key, "StrictHostKeyChecking") &&
-			strings.EqualFold(token.Value, "no") {
+	global := map[string]bool{}
+	for i, token := range c.Global.Tokens {
+		if token.Type != PARAM {
+			continue
+		}
+		global[strings.ToLower(token.Key)] = true
+		if strings.EqualFold(token.Key, "StrictHostKeyChecking") && disablesHostKeyChecking(token.Value) {
 			results = append(results, ValidationResult{
-				Block:   &c.Global,
-				Line:    token.LineNum,
-				Field:   "StrictHostKeyChecking",
-				Message: "StrictHostKeyChecking no in global block affects all hosts",
+				Block: &c.Global, TokenIdx: i, Line: token.LineNum, Field: "StrictHostKeyChecking",
+				Message: "StrictHostKeyChecking no before the first Host applies to every host",
 				Level:   LevelError,
 			})
 		}
 	}
 
-	hosts := map[string]int{}
+	seen := map[string]bool{}
+	star := map[string]bool{}
+	starSeen := false
+	for bi := range c.Blocks {
+		b := &c.Blocks[bi]
+		isStar := !b.IsMatch && b.Pattern == "*"
 
-	for i := range c.Blocks {
-		if _, exists := hosts[c.Blocks[i].Pattern]; !exists {
-			hosts[c.Blocks[i].Pattern] = 1
-		} else {
-			line := 0
-			for _, token := range c.Blocks[i].Tokens {
-				if token.Type == HOST {
-					line = token.LineNum
-					break
-				}
-			}
-
-			results = append(results, ValidationResult{
-				Block:   &c.Blocks[i],
-				Line:    line,
-				Field:   "Host",
-				Message: "Host already exists",
-				Level:   LevelError,
-			})
-		}
-	}
-
-	var starBlock *Block
-	for i := range c.Blocks {
-		if c.Blocks[i].Pattern == "*" {
-			starBlock = &c.Blocks[i]
-			break
-		}
-	}
-
-	if starBlock != nil {
-		starParams := map[string]bool{}
-		for _, token := range starBlock.Tokens {
-			if token.Type == PARAM {
-				starParams[strings.ToLower(token.Key)] = true
-				if strings.EqualFold(token.Key, "StrictHostKeyChecking") {
-					if strings.EqualFold(token.Value, "no") {
-						results = append(results, ValidationResult{
-							Block:   starBlock,
-							Line:    token.LineNum,
-							Field:   "StrictHostKeyChecking",
-							Message: "StrictHostKeyChecking can't be 'no'",
-							Level:   LevelError,
-						})
-					}
-				}
-			}
-		}
-
-		for i := range c.Blocks {
-			if c.Blocks[i].Pattern == "*" {
-				continue
-			}
-			for _, token := range c.Blocks[i].Tokens {
-				if token.Type == PARAM && starParams[strings.ToLower(token.Key)] {
+		for i, token := range b.Tokens {
+			switch token.Type {
+			case HOST:
+				if seen[b.Pattern] {
 					results = append(results, ValidationResult{
-						Block:   &c.Blocks[i],
-						Line:    token.LineNum,
-						Field:   token.Key,
-						Message: "overrides parameter already set in Host *",
+						Block: b, TokenIdx: i, Line: token.LineNum, Field: "Host",
+						Message: "another Host block has the same pattern",
 						Level:   LevelWarning,
 					})
 				}
+				seen[b.Pattern] = true
+
+			case PARAM:
+				key := strings.ToLower(token.Key)
+				if isStar && !starSeen && key == "stricthostkeychecking" && disablesHostKeyChecking(token.Value) {
+					results = append(results, ValidationResult{
+						Block: b, TokenIdx: i, Line: token.LineNum, Field: "StrictHostKeyChecking",
+						Message: "StrictHostKeyChecking no in Host * applies to every host",
+						Level:   LevelError,
+					})
+				}
+				if _, accumulates := accumulatingKeys[key]; accumulates {
+					continue
+				}
+				var where string
+				switch {
+				case global[key]:
+					where = "before the first Host"
+				case starSeen && star[key]:
+					where = "in Host * above"
+				default:
+					continue
+				}
+				results = append(results, ValidationResult{
+					Block: b, TokenIdx: i, Line: token.LineNum, Field: token.Key,
+					Message: "has no effect: " + token.Key + " is already set " + where,
+					Level:   LevelWarning,
+				})
 			}
 		}
-	}
 
-	for i := range c.Blocks {
-		blockResults := ValidateBlock(&c.Blocks[i])
-		results = append(results, blockResults...)
+		if isStar && !starSeen {
+			starSeen = true
+			for _, token := range b.Tokens {
+				if token.Type == PARAM {
+					star[strings.ToLower(token.Key)] = true
+				}
+			}
+		}
+		results = append(results, ValidateBlock(b)...)
 	}
-
 	return results
 }
