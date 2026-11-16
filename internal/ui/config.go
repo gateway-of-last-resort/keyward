@@ -55,6 +55,19 @@ type configModel struct {
 	// second "s" then writes over it.
 	confirmOverwrite bool
 
+	// issues are the validator's findings for the config as it stands now.
+	issues []config.ValidationResult
+
+	// Host filter (left pane): filterInput is open while filtering; filter is
+	// the query in effect and stays after enter.
+	filtering   bool
+	filterInput textinput.Model
+	filter      string
+
+	// duplicating is set while the add-host input names a copy of the selected
+	// block instead of an empty one.
+	duplicating bool
+
 	saved bool
 }
 
@@ -83,14 +96,30 @@ func newConfigModel(cfg *config.Config, sshDir string) configModel {
 	addVal.Placeholder = "value"
 	addVal.CharLimit = 256
 
-	return configModel{
+	filter := textinput.New()
+	filter.Prompt = ""
+	filter.Placeholder = "host, HostName or User"
+	filter.CharLimit = 64
+
+	m := configModel{
 		cfg:            cfg,
 		sshDir:         sshDir,
 		editInput:      edit,
 		addBlockInput:  addBlock,
 		renameInput:    rename,
 		addParamInputs: [2]textinput.Model{addKey, addVal},
+		filterInput:    filter,
 	}
+	return m.validated()
+}
+
+// validated refreshes the validator findings for the current config.
+func (m configModel) validated() configModel {
+	m.issues = nil
+	if m.cfg != nil {
+		m.issues = config.ValidateConfig(m.cfg)
+	}
+	return m
 }
 
 var (
@@ -144,7 +173,7 @@ func validateParamKey(key string) error {
 // isBusy returns true when a text input inside the config editor has focus.
 // The root model uses this to suppress global key bindings (q, tab) during editing.
 func (m configModel) isBusy() bool {
-	return m.editing || m.addingBlock || m.renamingBlock || m.addingParam
+	return m.editing || m.addingBlock || m.renamingBlock || m.addingParam || m.filtering
 }
 
 // hints returns context-sensitive key hints for the status bar.
@@ -153,6 +182,8 @@ func (m configModel) hints() string {
 	switch {
 	case m.cfg == nil:
 		return "n  create config  ·  esc  back  ·  " + nav
+	case m.filtering:
+		return "enter  keep filter  ·  esc  clear"
 	case m.addingBlock, m.renamingBlock, m.editing:
 		return "enter  confirm  ·  esc  cancel"
 	case m.addingParam:
@@ -168,13 +199,22 @@ func (m configModel) hints() string {
 		// a long bar and the extra text pushes the frame wider than the view.
 		return "↑/↓  navigate  ·  a  add  ·  e  edit  ·  t  toggle  ·  d  delete  ·  esc  back  ·  s  save"
 	default:
-		return "↑/↓  navigate  ·  a  add  ·  r  rename  ·  d  delete  ·  enter  open  ·  s  save  ·  " + nav
+		// Like the parameters pane, no "switch screens" hint: the bar is full.
+		return "↑/↓  navigate  ·  enter  open  ·  /  find  ·  a  add  ·  c  copy  ·  r  rename  ·  d  del  ·  J/K  move  ·  s  save"
 	}
 }
 
 // ── update ────────────────────────────────────────────────────────────────────
 
 func (m configModel) update(msg tea.Msg) (configModel, tea.Cmd) {
+	m, cmd := m.handle(msg)
+	if _, ok := msg.(tea.KeyMsg); ok {
+		m = m.validated()
+	}
+	return m, cmd
+}
+
+func (m configModel) handle(msg tea.Msg) (configModel, tea.Cmd) {
 	if m.cfg == nil {
 		if k, ok := msg.(tea.KeyMsg); ok {
 			switch k.String() {
@@ -201,6 +241,9 @@ func (m configModel) update(msg tea.Msg) (configModel, tea.Cmd) {
 		if m.addingParam {
 			return m.updateAddParam(msg)
 		}
+		if m.filtering {
+			return m.updateFilter(msg)
+		}
 		overwriteAsked := m.confirmOverwrite
 		if msg.String() != "s" {
 			m.confirmOverwrite = false
@@ -215,11 +258,46 @@ func (m configModel) update(msg tea.Msg) (configModel, tea.Cmd) {
 				m.confirmDeleteParam = false
 			} else if m.paneRight {
 				m.paneRight = false
+			} else if m.filter != "" {
+				m.filter = ""
 			} else {
 				return m, navigate(ScreenKeys)
 			}
+		case "/":
+			if !m.paneRight {
+				m.confirmDeleteBlock = false
+				m.filterInput.SetValue(m.filter)
+				m.filterInput.CursorEnd()
+				m.filterInput.Focus()
+				m.filtering = true
+			}
+		case "c":
+			if !m.paneRight && m.hasBlock() {
+				m.confirmDeleteBlock = false
+				m.addBlockInput.Width = m.blockEditWidth()
+				m.addBlockInput.SetValue(m.cfg.Blocks[m.blockCursor].Pattern + "-copy")
+				m.addBlockInput.CursorEnd()
+				m.addBlockInput.Focus()
+				m.addingBlock = true
+				m.duplicating = true
+			}
+		case "J", "K":
+			if !m.paneRight && m.hasBlock() {
+				m.confirmDeleteBlock = false
+				if m.filter != "" {
+					return m, showStatus(statusNotice, "clear the filter (esc) to reorder hosts")
+				}
+				to := m.blockCursor + 1
+				if msg.String() == "K" {
+					to = m.blockCursor - 1
+				}
+				if to >= 0 && to < len(m.cfg.Blocks) {
+					config.MoveBlock(m.cfg, m.blockCursor, to)
+					m.blockCursor = to
+				}
+			}
 		case "enter":
-			if !m.paneRight && len(m.cfg.Blocks) > 0 {
+			if !m.paneRight && m.hasBlock() {
 				m.confirmDeleteBlock = false
 				m.paneRight = true
 				m.paramCursor = 0
@@ -247,6 +325,7 @@ func (m configModel) update(msg tea.Msg) (configModel, tea.Cmd) {
 				m.addBlockInput.SetValue("")
 				m.addBlockInput.Focus()
 				m.addingBlock = true
+				m.duplicating = false
 			} else if m.blockCursor < len(m.cfg.Blocks) {
 				m.confirmDeleteParam = false
 				// Width before use so both inputs scroll inside a fixed window.
@@ -260,7 +339,7 @@ func (m configModel) update(msg tea.Msg) (configModel, tea.Cmd) {
 				m.addingParam = true
 			}
 		case "r":
-			if !m.paneRight && len(m.cfg.Blocks) > 0 {
+			if !m.paneRight && m.hasBlock() {
 				m.confirmDeleteBlock = false
 				// Width before SetValue so scroll offsets use the real window.
 				m.renameInput.Width = m.blockEditWidth()
@@ -295,7 +374,7 @@ func (m configModel) update(msg tea.Msg) (configModel, tea.Cmd) {
 			}
 		case "d":
 			if !m.paneRight {
-				if len(m.cfg.Blocks) > 0 {
+				if m.hasBlock() {
 					if !m.confirmDeleteBlock {
 						m.confirmDeleteBlock = true
 					} else {
@@ -304,6 +383,7 @@ func (m configModel) update(msg tea.Msg) (configModel, tea.Cmd) {
 						if m.blockCursor >= len(m.cfg.Blocks) && m.blockCursor > 0 {
 							m.blockCursor--
 						}
+						m = m.keepCursorVisible()
 						m.paramCursor = 0
 					}
 				}
@@ -386,6 +466,7 @@ func (m configModel) updateAddBlock(msg tea.KeyMsg) (configModel, tea.Cmd) {
 	switch msg.String() {
 	case "esc":
 		m.addingBlock = false
+		m.duplicating = false
 		m.addBlockInput.Blur()
 		return m, nil
 	case "enter":
@@ -393,10 +474,17 @@ func (m configModel) updateAddBlock(msg tea.KeyMsg) (configModel, tea.Cmd) {
 		if pattern == "" {
 			return m, nil
 		}
-		config.AddBlock(m.cfg, pattern)
+		if m.duplicating {
+			config.DuplicateBlock(m.cfg, m.blockCursor, pattern)
+		} else {
+			config.AddBlock(m.cfg, pattern)
+		}
 		m.cfg.Modified = true
 		m.blockCursor = len(m.cfg.Blocks) - 1
 		m.paramCursor = 0
+		// The new block may not match the filter; it must not appear hidden.
+		m.filter = ""
+		m.duplicating = false
 		m.addingBlock = false
 		m.addBlockInput.Blur()
 		return m, nil
@@ -490,6 +578,181 @@ func (m configModel) updateAddParam(msg tea.KeyMsg) (configModel, tea.Cmd) {
 	return m, cmd
 }
 
+func (m configModel) updateFilter(msg tea.KeyMsg) (configModel, tea.Cmd) {
+	switch msg.String() {
+	case "esc":
+		m.filtering = false
+		m.filter = ""
+		m.filterInput.Blur()
+		return m, nil
+	case "enter":
+		m.filtering = false
+		m.filterInput.Blur()
+		return m, nil
+	}
+	var cmd tea.Cmd
+	m.filterInput, cmd = m.filterInput.Update(msg)
+	m.filter = strings.TrimSpace(m.filterInput.Value())
+	m.paramCursor = 0
+	return m.keepCursorVisible(), cmd
+}
+
+// visibleBlocks returns the indices of the blocks the Hosts pane lists: all of
+// them, or those matching the filter.
+func (m configModel) visibleBlocks() []int {
+	out := make([]int, 0, len(m.cfg.Blocks))
+	if m.filter == "" {
+		for i := range m.cfg.Blocks {
+			out = append(out, i)
+		}
+		return out
+	}
+	matched := map[*config.Block]bool{}
+	for _, b := range config.Search(m.cfg, m.filter) {
+		matched[b] = true
+	}
+	for i := range m.cfg.Blocks {
+		if matched[&m.cfg.Blocks[i]] {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+// blockPos is the selected block's position in the listed blocks, or -1 when
+// the filter hides it or there are none.
+func (m configModel) blockPos() int {
+	for pos, idx := range m.visibleBlocks() {
+		if idx == m.blockCursor {
+			return pos
+		}
+	}
+	return -1
+}
+
+// hasBlock reports whether a listed block is selected.
+func (m configModel) hasBlock() bool { return m.blockPos() >= 0 }
+
+// keepCursorVisible moves the selection to the first listed block when the
+// filter hides the current one.
+func (m configModel) keepCursorVisible() configModel {
+	if vis := m.visibleBlocks(); len(vis) > 0 && m.blockPos() < 0 {
+		m.blockCursor = vis[0]
+	}
+	return m
+}
+
+// issuesIn returns the findings for block b keyed by token index, keeping the
+// most severe one per line.
+func (m configModel) issuesIn(b *config.Block) map[int]config.ValidationResult {
+	var out map[int]config.ValidationResult
+	for _, r := range m.issues {
+		if r.Block != b {
+			continue
+		}
+		if cur, ok := out[r.TokenIdx]; ok && cur.Level >= r.Level {
+			continue
+		}
+		if out == nil {
+			out = map[int]config.ValidationResult{}
+		}
+		out[r.TokenIdx] = r
+	}
+	return out
+}
+
+// blockHint is what tells a block from another with the same pattern: its
+// HostName, or else its first parameter.
+func blockHint(b *config.Block) string {
+	if v, ok := config.GetParam(b, "HostName"); ok {
+		return v[0]
+	}
+	for _, t := range b.Tokens {
+		if t.Type == config.PARAM {
+			return t.Key + " " + t.Value
+		}
+	}
+	return ""
+}
+
+// headerIssue returns a finding on the block's own Host/Match line, which the
+// Parameters pane does not list.
+func headerIssue(b *config.Block, issues map[int]config.ValidationResult) (config.ValidationResult, bool) {
+	for i, t := range b.Tokens {
+		if t.Type == config.HOST || t.Type == config.MATCH {
+			r, ok := issues[i]
+			return r, ok
+		}
+	}
+	return config.ValidationResult{}, false
+}
+
+// cursorIssue returns the finding on the parameter under the cursor while the
+// Parameters pane is focused.
+func (m configModel) cursorIssue() (config.ValidationResult, bool) {
+	if !m.paneRight || !m.hasBlock() {
+		return config.ValidationResult{}, false
+	}
+	blk := &m.cfg.Blocks[m.blockCursor]
+	r, ok := m.issuesIn(blk)[paramTokenIdx(blk, m.paramCursor)]
+	return r, ok
+}
+
+// globalNote describes findings on lines before the first Host, which have no
+// row in either pane.
+func (m configModel) globalNote() string {
+	issues := m.issuesIn(&m.cfg.Global)
+	if len(issues) == 0 {
+		return ""
+	}
+	first := -1
+	for idx := range issues {
+		if first < 0 || idx < first {
+			first = idx
+		}
+	}
+	note := "before the first Host: " + issues[first].Message
+	if len(issues) > 1 {
+		note += fmt.Sprintf(" (+%d more)", len(issues)-1)
+	}
+	return issueLine(issues[first].Level, note, m.width)
+}
+
+func issueMark(level config.ValidationLevel) string {
+	if level == config.LevelError {
+		return formErrorStyle.Render("✗")
+	}
+	return warnMsgStyle.Render("⚠")
+}
+
+// issueLine renders a finding as its own row, cut to width before styling.
+func issueLine(level config.ValidationLevel, text string, width int) string {
+	if level == config.LevelError {
+		return formErrorStyle.Render(fitRight("  ✗  "+text, width))
+	}
+	return warnMsgStyle.Render(fitRight("  ⚠  "+text, width))
+}
+
+// issueSummary is the count of findings shown next to the file name.
+func (m configModel) issueSummary() string {
+	var errs, warns int
+	for _, r := range m.issues {
+		if r.Level == config.LevelError {
+			errs++
+		} else {
+			warns++
+		}
+	}
+	out := ""
+	if errs > 0 {
+		out += "  " + formErrorStyle.Render(fmt.Sprintf("✗ %d", errs))
+	}
+	if warns > 0 {
+		out += "  " + warnMsgStyle.Render(fmt.Sprintf("⚠ %d", warns))
+	}
+	return out
+}
+
 func (m configModel) createConfig() (configModel, tea.Cmd) {
 	cfgPath := filepath.Join(m.sshDir, "config")
 	if err := os.MkdirAll(m.sshDir, 0700); err != nil {
@@ -522,6 +785,9 @@ func (m configModel) blockRows() int {
 	if m.addingBlock {
 		rows--
 	}
+	if m.globalNote() != "" {
+		rows--
+	}
 	return max(rows, 1)
 }
 
@@ -532,6 +798,18 @@ func (m configModel) paramRows() int {
 	if m.addingParam {
 		rows -= 2
 	}
+	if m.globalNote() != "" {
+		rows--
+	}
+	if m.hasBlock() {
+		blk := &m.cfg.Blocks[m.blockCursor]
+		if _, ok := headerIssue(blk, m.issuesIn(blk)); ok {
+			rows--
+		}
+	}
+	if _, ok := m.cursorIssue(); ok {
+		rows--
+	}
 	return max(rows, 1)
 }
 
@@ -541,7 +819,7 @@ func (m configModel) syncScroll() configModel {
 		m.blockOffset, m.paramOffset = 0, 0
 		return m
 	}
-	m.blockOffset = scrollOffset(m.blockOffset, m.blockCursor, m.blockRows(), len(m.cfg.Blocks))
+	m.blockOffset = scrollOffset(m.blockOffset, max(m.blockPos(), 0), m.blockRows(), len(m.visibleBlocks()))
 	params := 0
 	if m.blockCursor < len(m.cfg.Blocks) {
 		params = len(paramTokens(m.cfg.Blocks[m.blockCursor]))
@@ -556,23 +834,25 @@ func (m configModel) withConfig(cfg *config.Config) configModel {
 	m.cfg = cfg
 	if cfg == nil || len(cfg.Blocks) == 0 {
 		m.blockCursor, m.paramCursor, m.paneRight = 0, 0, false
-		return m
+		return m.validated()
 	}
 	m.blockCursor = min(m.blockCursor, len(cfg.Blocks)-1)
+	m = m.keepCursorVisible()
 	if n := len(paramTokens(cfg.Blocks[m.blockCursor])); m.paramCursor >= n {
 		m.paramCursor = max(n-1, 0)
 	}
-	return m
+	return m.validated()
 }
 
 // ── navigation helpers ────────────────────────────────────────────────────────
 
 func (m configModel) moveBlock(delta int) configModel {
-	n := len(m.cfg.Blocks)
+	vis := m.visibleBlocks()
+	n := len(vis)
 	if n == 0 {
 		return m
 	}
-	m.blockCursor = (m.blockCursor + delta + n) % n
+	m.blockCursor = vis[(max(m.blockPos(), 0)+delta+n)%n]
 	m.paramCursor = 0
 	return m
 }
@@ -641,8 +921,11 @@ func (m configModel) view() string {
 		unsaved = "  " + unsavedStyle.Render("[unsaved]")
 	}
 	sb.WriteString(sectionHeaderStyle.Width(m.width).Render(
-		"SSH Config  "+dimStyle.Render(safeDisplay(m.cfg.Path))+unsaved,
+		"SSH Config  "+dimStyle.Render(safeDisplay(m.cfg.Path))+unsaved+m.issueSummary(),
 	) + "\n\n")
+	if note := m.globalNote(); note != "" {
+		sb.WriteString(note + "\n")
+	}
 
 	leftW, rightW := m.paneWidths()
 
@@ -759,14 +1042,17 @@ func (m configModel) renderBlocks(width int) string {
 	var sb strings.Builder
 	sb.WriteString(header + "\n")
 
+	vis := m.visibleBlocks()
 	avail := m.blockRows()
-	start := scrollOffset(m.blockOffset, m.blockCursor, avail, len(m.cfg.Blocks))
-	end := start + avail
-	if end > len(m.cfg.Blocks) {
-		end = len(m.cfg.Blocks)
+	start := scrollOffset(m.blockOffset, max(m.blockPos(), 0), avail, len(vis))
+	end := min(start+avail, len(vis))
+
+	shared := map[string]int{}
+	for _, b := range m.cfg.Blocks {
+		shared[b.Pattern]++
 	}
 
-	for i := start; i < end; i++ {
+	for _, i := range vis[start:end] {
 		b := m.cfg.Blocks[i]
 		if m.renamingBlock && focused && i == m.blockCursor {
 			// Rename in place: the mint accent bar stays but the bg fill drops,
@@ -774,29 +1060,54 @@ func (m configModel) renderBlocks(width int) string {
 			m.renameInput.Width = m.blockEditWidth()
 			sb.WriteString(rowGutter(true) + m.renameInput.View() + "\n")
 		} else {
-			name := fitRight(safeDisplay(b.Pattern), m.blockNameWidth())
+			// A block with findings carries a mark after its name.
+			name, mark := safeDisplay(b.Pattern), ""
+			if issues := m.issuesIn(&m.cfg.Blocks[i]); len(issues) > 0 {
+				level := config.LevelWarning
+				for _, r := range issues {
+					level = max(level, r.Level)
+				}
+				name, mark = fitRight(name, m.blockNameWidth()-2), " "+issueMark(level)
+			}
+			name = fitRight(name, m.blockNameWidth())
+			// Blocks sharing a pattern look alike, so each shows what sets it
+			// apart; without it reordering them changes nothing on screen.
+			hint := ""
+			if room := m.blockNameWidth() - len([]rune(name)) - len([]rune(mark)) - 2; shared[b.Pattern] > 1 && room >= 4 {
+				if h := blockHint(&m.cfg.Blocks[i]); h != "" {
+					hint = "  " + fitRight(safeDisplay(h), room)
+				}
+			}
 			var row string
 			switch {
 			case focused && i == m.blockCursor && !m.addingBlock:
 				// Selected while the Hosts pane is focused: bar + bright fill.
-				// (While adding, no existing row is highlighted — only the new one.)
-				row = selAccentStyle.Render("▎") + activeBlockStyle.Width(width-1).Render(" "+name)
+				// (While adding, no existing row is highlighted: only the new one.)
+				// The mark sits inside the fill, in the fill's own colour.
+				body := " " + name + hint
+				if mark != "" {
+					body += " !"
+				}
+				row = selAccentStyle.Render("▎") + activeBlockStyle.Width(width-1).Render(body)
 			case i == m.blockCursor && !m.addingBlock:
 				// Selected while the Params pane is focused: bar + bold name (the
 				// anchor stays bright) while the rest of the Hosts list dims.
-				row = selAccentStyle.Render("▎") + " " + nameStyle.Bold(true).Render(name)
+				row = selAccentStyle.Render("▎") + " " + nameStyle.Bold(true).Render(name) + dimStyle.Render(hint) + mark
 			case focused:
 				// Hosts pane focused: names are bright white.
-				row = nameStyle.Render("  " + name)
+				row = nameStyle.Render("  "+name) + dimStyle.Render(hint) + mark
 			default:
 				// Params pane focused: the unselected Hosts dim.
-				row = dimStyle.Render("  " + name)
+				row = dimStyle.Render("  "+name+hint) + mark
 			}
 			sb.WriteString(row + "\n")
 		}
 	}
-	if len(m.cfg.Blocks) == 0 && !m.addingBlock {
+	switch {
+	case len(m.cfg.Blocks) == 0 && !m.addingBlock:
 		sb.WriteString(dimStyle.Render(" (no hosts: press a to add)") + "\n")
+	case len(vis) == 0:
+		sb.WriteString(dimStyle.Render(" (no host matches)") + "\n")
 	}
 
 	if m.addingBlock {
@@ -809,6 +1120,21 @@ func (m configModel) renderBlocks(width int) string {
 	return sb.String()
 }
 
+// inputLine is the host filter field, or the note about a filter that is in
+// effect. The root model shows it at the bottom, above the key hints.
+func (m configModel) inputLine() string {
+	switch {
+	case m.cfg == nil:
+		return ""
+	case m.filtering:
+		m.filterInput.Width = max(m.width-6, 20)
+		return labelStyle.Render("/") + " " + m.filterInput.View()
+	case m.filter != "":
+		return dimStyle.Render("filter: " + safeDisplay(m.filter) + "   (/ to edit · esc clear)")
+	}
+	return ""
+}
+
 func (m configModel) renderParams(width int) string {
 	focused := m.paneRight
 	header := paneHeaderStyle.Width(width).Render("Parameters")
@@ -819,13 +1145,17 @@ func (m configModel) renderParams(width int) string {
 	var sb strings.Builder
 	sb.WriteString(header + "\n")
 
-	if m.blockCursor >= len(m.cfg.Blocks) {
+	if !m.hasBlock() {
 		sb.WriteString(dimStyle.Render(" select a Host block") + "\n")
 		return sb.String()
 	}
 
 	blk := m.cfg.Blocks[m.blockCursor]
 	tokens := paramTokens(blk)
+	issues := m.issuesIn(&m.cfg.Blocks[m.blockCursor])
+	if r, ok := headerIssue(&blk, issues); ok {
+		sb.WriteString(issueLine(r.Level, r.Message, width) + "\n")
+	}
 
 	avail := m.paramRows()
 	start := scrollOffset(m.paramOffset, m.paramCursor, avail, len(tokens))
@@ -842,6 +1172,7 @@ func (m configModel) renderParams(width int) string {
 		t.Key, t.Value = safeDisplay(t.Key), safeDisplay(t.Value)
 		isCursor := i == m.paramCursor
 		isEditing := m.editing && isCursor
+		issue, flagged := issues[paramTokenIdx(&blk, i)]
 
 		var row string
 		switch {
@@ -872,10 +1203,17 @@ func (m configModel) renderParams(width int) string {
 				paramKeyStyle.Render(fmt.Sprintf("%-20s", t.Key)),
 				nameStyle.Render(fitRight(t.Value, valueW)),
 			)
+			// The mark trails the value, as it trails the name in the Hosts pane.
+			if flagged {
+				row += " " + issueMark(issue.Level)
+			}
 		}
 		sb.WriteString(row + "\n")
-		if isEditing && m.editErr != "" {
+		switch {
+		case isEditing && m.editErr != "":
 			sb.WriteString(formErrorStyle.Render("  ✗  "+m.editErr) + "\n")
+		case flagged && focused && isCursor && !isEditing && !m.addingParam:
+			sb.WriteString(issueLine(issue.Level, issue.Message, width) + "\n")
 		}
 	}
 
