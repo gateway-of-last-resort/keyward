@@ -73,13 +73,13 @@ func cmdAgentAdd(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	env, err := LoadEnv()
+	sshDir, _, err := resolveDirs()
 	if err != nil {
 		fmt.Fprintf(stderr, "keyward: %v\n", err)
 		return 1
 	}
 
-	path := resolveKeyArg(env.SSHDir, keyArg)
+	path := resolveKeyArg(sshDir, keyArg)
 	pemBytes, err := os.ReadFile(path)
 	if err != nil {
 		fmt.Fprintf(stderr, "keyward: cannot read key: %v\n", err)
