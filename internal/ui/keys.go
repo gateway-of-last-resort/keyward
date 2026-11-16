@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/gateway-of-last-resort/keyward/internal/audit"
@@ -21,6 +22,9 @@ type keyListModel struct {
 	sshDir        string
 	importing     bool
 	importPath    string
+	// The inputs behind query and importPath while they are being typed.
+	searchInput textinput.Model
+	importInput textinput.Model
 }
 
 type keyListItem struct {
@@ -47,7 +51,13 @@ func newKeyListModel(ks []keys.Key, results []audit.AuditResult, sshDir string) 
 		// audit records findings under the public path when there is no private key.
 		items[i] = keyListItem{key: k, severity: worst[k.IdentityPath()]}
 	}
-	return keyListModel{items: items, sshDir: sshDir}
+	search := textinput.New()
+	search.Prompt = ""
+	search.CharLimit = 128
+	imp := textinput.New()
+	imp.Prompt = ""
+	imp.CharLimit = 512
+	return keyListModel{items: items, sshDir: sshDir, searchInput: search, importInput: imp}
 }
 
 // --- column widths ---
@@ -90,11 +100,15 @@ func (m keyListModel) updateNav(msg tea.KeyMsg) (keyListModel, tea.Cmd) {
 		}
 	case "/":
 		m.searching = true
-		m.query = ""
+		m.searchInput.SetValue(m.query)
+		m.searchInput.CursorEnd()
+		m.searchInput.Focus()
 		m.cursor = 0
 	case "i":
 		m.importing = true
 		m.importPath = ""
+		m.importInput.SetValue("")
+		m.importInput.Focus()
 	case "q":
 		return m, tea.Quit
 	case "esc":
@@ -110,23 +124,23 @@ func (m keyListModel) updateSearch(msg tea.KeyMsg) (keyListModel, tea.Cmd) {
 	switch msg.String() {
 	case "enter":
 		m.searching = false
+		m.searchInput.Blur()
+		return m, nil
 	case "esc":
 		m.searching = false
+		m.searchInput.Blur()
 		m.query = ""
 		m.cursor = 0
-	case "backspace":
-		if len(m.query) > 0 {
-			r := []rune(m.query)
-			m.query = string(r[:len(r)-1])
-			m.cursor = 0
-		}
-	default:
-		if len(msg.Runes) > 0 {
-			m.query += string(msg.Runes)
-			m.cursor = 0
-		}
+		return m, nil
 	}
-	return m, nil
+	var cmd tea.Cmd
+	m.searchInput.Focus()
+	m.searchInput, cmd = m.searchInput.Update(msg)
+	if q := m.searchInput.Value(); q != m.query {
+		m.query = q
+		m.cursor = 0
+	}
+	return m, cmd
 }
 
 // updateImport handles the inline "import a key" path prompt (opened with 'i').
@@ -136,6 +150,7 @@ func (m keyListModel) updateImport(msg tea.KeyMsg) (keyListModel, tea.Cmd) {
 		path := strings.TrimSpace(m.importPath)
 		m.importing = false
 		m.importPath = ""
+		m.importInput.Blur()
 		if path == "" {
 			return m, nil
 		}
@@ -143,17 +158,14 @@ func (m keyListModel) updateImport(msg tea.KeyMsg) (keyListModel, tea.Cmd) {
 	case "esc":
 		m.importing = false
 		m.importPath = ""
-	case "backspace":
-		if len(m.importPath) > 0 {
-			r := []rune(m.importPath)
-			m.importPath = string(r[:len(r)-1])
-		}
-	default:
-		if len(msg.Runes) > 0 {
-			m.importPath += string(msg.Runes)
-		}
+		m.importInput.Blur()
+		return m, nil
 	}
-	return m, nil
+	var cmd tea.Cmd
+	m.importInput.Focus()
+	m.importInput, cmd = m.importInput.Update(msg)
+	m.importPath = m.importInput.Value()
+	return m, cmd
 }
 
 type visibleItem struct {
@@ -162,8 +174,26 @@ type visibleItem struct {
 }
 
 // listRows is the number of key rows that fit: height minus header (2) minus
-// search bar (2).
-func (m keyListModel) listRows() int { return max(m.height-4, 1) }
+// the scroll indicator (1).
+func (m keyListModel) listRows() int { return max(m.height-3, 1) }
+
+// inputLine is the search or import field, or the note about a filter that is
+// in effect. The root model shows it at the bottom, above the key hints.
+func (m keyListModel) inputLine() string {
+	switch {
+	case m.importing:
+		// A bounded window, so a long path scrolls instead of widening the frame.
+		m.importInput.Width = max(m.width-58, 20)
+		return labelStyle.Render("import key:") + " " + m.importInput.View() +
+			dimStyle.Render("   (path to a private key · enter · esc)")
+	case m.searching:
+		m.searchInput.Width = max(m.width-6, 20)
+		return labelStyle.Render("/") + " " + m.searchInput.View()
+	case m.query != "":
+		return dimStyle.Render("filter: " + m.query + "   (/ to edit · esc clear)")
+	}
+	return ""
+}
 
 // syncScroll stores the scroll window for the current cursor.
 func (m keyListModel) syncScroll() keyListModel {
@@ -218,19 +248,7 @@ func (m keyListModel) view() string {
 		scrollHint = dimStyle.Render(fmt.Sprintf("  %d–%d of %d", start+1, end, len(visible)))
 	}
 
-	// input bar: import prompt takes priority over the search/filter line.
-	inputBar := ""
-	switch {
-	case m.importing:
-		inputBar = "\n" + labelStyle.Render("import key:") + " " + m.importPath + "█" +
-			dimStyle.Render("   (path to a private key · enter · esc)")
-	case m.searching:
-		inputBar = "\n" + labelStyle.Render("/") + " " + m.query + "█"
-	case m.query != "":
-		inputBar = "\n" + dimStyle.Render("filter: "+m.query+"   (/ to edit · esc clear)")
-	}
-
-	return header + "\n" + rows.String() + scrollHint + inputBar
+	return header + "\n" + rows.String() + scrollHint
 }
 
 func (m keyListModel) renderRow(item visibleItem, selected bool) string {
