@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/gateway-of-last-resort/keyward/internal/fsutil"
 )
 
 // Key represents a parsed SSH key pair (or public-only key) found on disk.
@@ -85,7 +87,7 @@ func Parse(path string) ([]Key, error) {
 		}
 		filename := entry.Name()
 
-		if strings.HasSuffix(filename, ".bak") {
+		if strings.HasSuffix(filename, ".bak") || fsutil.IsLeftover(filename) {
 			continue
 		}
 

@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -84,6 +85,9 @@ func CreateBackup(sshDir, vaultDir string, identity age.Identity) (BackupResult,
 			return nil
 		}
 		if topLevel && (tarName == "known_hosts" || tarName == "authorized_keys") {
+			return nil
+		}
+		if fsutil.IsLeftover(d.Name()) {
 			return nil
 		}
 		files = append(files, archiveEntry{path: path, tarName: tarName})
@@ -290,6 +294,11 @@ func RestoreBackup(backupPath, sshDir, vaultDir string, identity age.Identity) e
 			}
 		} else {
 			base, rel = sshDir, name
+			// An older backup may carry one; restoring it would collide with
+			// the .pre-restore copies made below.
+			if fsutil.IsLeftover(path.Base(name)) {
+				continue
+			}
 		}
 		targetPath := filepath.Join(base, filepath.FromSlash(rel))
 

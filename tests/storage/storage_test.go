@@ -668,6 +668,52 @@ func TestCreateBackup_SkipsKnownHostsAndAuthorizedKeys(t *testing.T) {
 	}
 }
 
+func TestBackup_LeavesOutWorkingFiles(t *testing.T) {
+	leftovers := []string{".tmp-123", "id_x.rotate-tmp", "id_x.rotate-tmp.pub", "id_y.pre-restore", "id_y.pre-restore.pub"}
+	sshDir := t.TempDir()
+	for _, name := range append([]string{"id_y"}, leftovers...) {
+		if err := os.WriteFile(filepath.Join(sshDir, name), []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id := newIdentity(t)
+	res, err := storage.CreateBackup(sshDir, t.TempDir(), id)
+	if err != nil {
+		t.Fatalf("CreateBackup: %v", err)
+	}
+
+	restored := t.TempDir()
+	if err := storage.RestoreBackup(res.Path, restored, t.TempDir(), id); err != nil {
+		t.Fatalf("RestoreBackup: %v", err)
+	}
+	entries, err := os.ReadDir(restored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "id_y" {
+		var names []string
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		t.Errorf("backup holds %v, want only id_y", names)
+	}
+
+	// An archive made before leftovers were left out still carries them.
+	old := filepath.Join(t.TempDir(), "old.tar.age")
+	var archived []tarEntry
+	for _, name := range leftovers {
+		archived = append(archived, tarEntry{name: name, mode: 0600, data: []byte("old")})
+	}
+	writeBackupArchive(t, old, id, archived)
+	into := t.TempDir()
+	if err := storage.RestoreBackup(old, into, t.TempDir(), id); err != nil {
+		t.Fatalf("RestoreBackup of an old archive: %v", err)
+	}
+	if entries, _ := os.ReadDir(into); len(entries) != 0 {
+		t.Errorf("restore wrote working files: %v", entries)
+	}
+}
+
 func TestCreateBackup_ReportsSkippedUnreadable(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("relies on unix file-permission semantics")

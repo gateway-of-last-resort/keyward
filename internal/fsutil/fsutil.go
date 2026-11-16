@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 )
 
 // WriteAtomic durably replaces path with data: temp file in the same directory,
@@ -100,4 +101,14 @@ func ReserveName(dir, stem, ext string) (string, error) {
 		return path, f.Close()
 	}
 	return "", fmt.Errorf("no free name for %s%s in %s", stem, ext, dir)
+}
+
+// IsLeftover reports whether a file name is a working file an interrupted
+// write, key rotation or restore can leave behind. Such a file may hold key
+// material, but it is not a key the user has and does not belong in a backup.
+func IsLeftover(name string) bool {
+	base := strings.TrimSuffix(name, ".pub")
+	return strings.HasPrefix(name, ".tmp-") ||
+		strings.HasSuffix(base, ".rotate-tmp") ||
+		strings.HasSuffix(base, ".pre-restore")
 }
