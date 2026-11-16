@@ -22,10 +22,8 @@ type generateModel struct {
 	// algorithm toggle: 0 = ed25519, 1 = rsa
 	algoIdx int
 
-	inputs  [5]textinput.Model
+	inputs  [inCount]textinput.Model
 	focused int
-	// field indices within inputs
-	// 0: filename, 1: directory, 2: comment, 3: passphrase, 4: confirm passphrase
 
 	allowEmpty bool // explicit AllowEmptyPassphrase toggle
 	formErr    error
@@ -40,13 +38,15 @@ type generateResultMsg struct {
 	err error
 }
 
+// Indices into generateModel.inputs. inBits is shown and focusable only for RSA.
 const (
-	inFilename = 0
-	inDir      = 1
-	inComment  = 2
-	inPass     = 3
-	inPassConf = 4
-	inCount    = 5
+	inFilename = iota
+	inDir
+	inComment
+	inBits
+	inPass
+	inPassConf
+	inCount
 )
 
 var algorithms = [2]keys.Algorithm{keys.AlgorithmEd25519, keys.AlgorithmRSA}
@@ -68,6 +68,7 @@ func newGenerateModel(sshDir string) generateModel {
 	ins[inDir] = mkInput(sshDir, false)
 	ins[inDir].SetValue(sshDir)
 	ins[inComment] = mkInput("user@host (optional)", false)
+	ins[inBits] = mkInput("4096", false)
 	ins[inPass] = mkInput("leave blank + toggle allow empty", true)
 	ins[inPassConf] = mkInput("confirm passphrase", true)
 
@@ -161,6 +162,9 @@ func (m generateModel) moveFocus(delta int) generateModel {
 		m.inputs[m.focused-1].Blur()
 	}
 	m.focused = (m.focused + delta + fieldCount) % fieldCount
+	if m.focused == inBits+1 && !m.isRSA() {
+		m.focused = (m.focused + delta + fieldCount) % fieldCount
+	}
 	// focus new text input if applicable
 	if m.focused >= 1 && m.focused <= inCount {
 		m.inputs[m.focused-1].Focus()
@@ -168,6 +172,8 @@ func (m generateModel) moveFocus(delta int) generateModel {
 	m.formErr = nil
 	return m
 }
+
+func (m generateModel) isRSA() bool { return algorithms[m.algoIdx] == keys.AlgorithmRSA }
 
 func (m generateModel) toggleCurrent(key string) generateModel {
 	switch m.focused {
@@ -221,13 +227,17 @@ func (m generateModel) submit() (generateModel, tea.Cmd) {
 		Passphrase:           []byte(pass),
 		AllowEmptyPassphrase: m.allowEmpty,
 	}
-	if algo == keys.AlgorithmRSA {
-		// For RSA the comment field doubles as the bit-size input. If it parses
-		// as a number, treat it as the bit size — not as the key comment.
-		if bits, err := strconv.Atoi(comment); err == nil {
-			opts.BitSize = bits
-			opts.Comment = ""
+	if bits := strings.TrimSpace(m.inputs[inBits].Value()); algo == keys.AlgorithmRSA && bits != "" {
+		n, err := strconv.Atoi(bits)
+		if err != nil {
+			m.formErr = fmt.Errorf("bit size must be a number")
+			return m, nil
 		}
+		if n < 2048 {
+			m.formErr = fmt.Errorf("bit size must be at least 2048")
+			return m, nil
+		}
+		opts.BitSize = n
 	}
 
 	// Run generation off the event loop so the TUI stays responsive (RSA in
@@ -248,6 +258,7 @@ var inputLabels = [inCount]string{
 	"Filename",
 	"Directory",
 	"Comment",
+	"Bit size",
 	"Passphrase",
 	"Confirm passphrase",
 }
@@ -287,15 +298,12 @@ func (m generateModel) view() string {
 	sb.WriteString("\n")
 
 	// ── Text inputs ───────────────────────────────────
-	// Skip the bit size input for ed25519
 	for i := 0; i < inCount; i++ {
-		// bit size only makes sense for RSA, reuse comment field label for clarity
-		lbl := inputLabels[i]
-		if i == inComment && algorithms[m.algoIdx] == keys.AlgorithmRSA {
-			lbl = "Bit size / comment"
+		if i == inBits && !m.isRSA() {
+			continue
 		}
 		sb.WriteString(rowGutter(m.focused == i+1))
-		sb.WriteString(formLabelStyle.Render(lbl))
+		sb.WriteString(formLabelStyle.Render(inputLabels[i]))
 		sb.WriteString("  ")
 		inp := m.inputs[i].View()
 		sb.WriteString(inp + "\n")

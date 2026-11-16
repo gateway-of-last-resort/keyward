@@ -921,9 +921,12 @@ func TestGenerate_EmptyPassphraseRequiresToggle(t *testing.T) { // §7.7
 
 func TestGenerate_RSALabelChanges(t *testing.T) { // §7.2
 	m := newGenerateModel(t.TempDir())
+	if strings.Contains(m.view(), "Bit size") {
+		t.Fatal("Ed25519 has no bit size to choose")
+	}
 	m = m.toggleCurrent("right") // focused 0 = algo -> rsa
-	if !strings.Contains(m.view(), "Bit size / comment") {
-		t.Fatal("RSA view should relabel comment field to 'Bit size / comment'")
+	if !strings.Contains(m.view(), "Bit size") {
+		t.Fatal("RSA view should offer a bit size field")
 	}
 }
 
@@ -990,14 +993,15 @@ func TestGenerate_Ed25519Creates(t *testing.T) { // §7.8
 	}
 }
 
-// §7.9 — for RSA a numeric value in the comment field is the bit size and must
-// NOT leak into the key comment.
-func TestGenerate_RSABitSizeNotLeakedToComment(t *testing.T) {
+// §7.9: RSA takes its bit size and its comment from separate fields, so a key
+// can have both.
+func TestGenerate_RSABitSizeAndComment(t *testing.T) {
 	dir := t.TempDir()
 	m := newGenerateModel(dir)
 	m = m.toggleCurrent("right") // -> rsa
 	m = genType(m, inFilename+1, "id_rsa4096")
-	m = genType(m, inComment+1, "4096")
+	m = genType(m, inComment+1, "me@host")
+	m = genType(m, inBits+1, "4096")
 	m = genType(m, inPass+1, "secret")
 	m = genType(m, inPassConf+1, "secret")
 	got, cmd := m.submit()
@@ -1011,8 +1015,8 @@ func TestGenerate_RSABitSizeNotLeakedToComment(t *testing.T) {
 	if res.key.BitSize != 4096 {
 		t.Fatalf("bit size = %d, want 4096", res.key.BitSize)
 	}
-	if res.key.Comment != "" {
-		t.Fatalf("comment should be empty (number must not leak); got %q", res.key.Comment)
+	if res.key.Comment != "me@host" {
+		t.Fatalf("comment = %q, want me@host", res.key.Comment)
 	}
 }
 
@@ -1020,11 +1024,13 @@ func TestGenerate_RSABitSizeTooSmall(t *testing.T) { // §7.10
 	m := newGenerateModel(t.TempDir())
 	m = m.toggleCurrent("right") // -> rsa
 	m = genType(m, inFilename+1, "id_small")
-	m = genType(m, inComment+1, "1024")
+	m = genType(m, inBits+1, "1024")
 	m = genType(m, inPass+1, "secret")
 	m = genType(m, inPassConf+1, "secret")
 	got, cmd := m.submit()
-	got, _ = got.update(generateResult(t, cmd))
+	if cmd != nil {
+		t.Fatal("a too-small bit size must be refused before generation starts")
+	}
 	if got.formErr == nil || !strings.Contains(got.formErr.Error(), "at least 2048") {
 		t.Fatalf("expected bit-size error; got %v", got.formErr)
 	}
