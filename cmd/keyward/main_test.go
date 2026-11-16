@@ -24,7 +24,7 @@ func TestModuleVersionFrom(t *testing.T) {
 		want string
 	}{
 		{
-			// go install github.com/...@v1.0.1 — no VCS settings recorded.
+			// go install github.com/...@v1.0.1: no VCS settings recorded.
 			name: "module build reports its version",
 			info: &debug.BuildInfo{
 				Main:     debug.Module{Version: "v1.0.1"},

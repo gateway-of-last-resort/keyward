@@ -30,7 +30,7 @@ func versionByte(t *testing.T, path string) byte {
 }
 
 // writeLegacyV1 hand-writes a v1-format master.key (unauthenticated header, no
-// AAD) so migration can be tested — the public API only ever writes v2 now.
+// AAD) so migration can be tested; the public API only ever writes v2 now.
 func writeLegacyV1(t *testing.T, path, password string, id *age.X25519Identity) {
 	t.Helper()
 	salt := make([]byte, 32)
@@ -405,7 +405,7 @@ func TestChangeMasterKeyPassword_Errors(t *testing.T) {
 		if err := crypto.ChangeMasterKeyPassword(path, "old", ""); !errors.Is(err, crypto.ErrEmptyPassword) {
 			t.Fatalf("got %v, want ErrEmptyPassword", err)
 		}
-		// Original password must still work — the guard fires before any rename.
+		// Original password must still work: the guard fires before any rename.
 		if _, err := crypto.LoadMasterKey(path, "old"); err != nil {
 			t.Fatalf("key damaged after rejected change: %v", err)
 		}

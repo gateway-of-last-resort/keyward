@@ -35,7 +35,7 @@ func blockWithParam(t *testing.T, params ...string) *config.Block {
 	return &c.Blocks[0]
 }
 
-// ── ValidateBlock — Port ──────────────────────────────────────────────────────
+// ── ValidateBlock: Port ──────────────────────────────────────────────────────
 
 func TestValidateBlock_Port_Valid(t *testing.T) {
 	b := blockWithParam(t, "Port", "22")
@@ -73,7 +73,7 @@ func TestValidateBlock_Port_NotNumeric(t *testing.T) {
 	}
 }
 
-// ── ValidateBlock — IdentityFile ─────────────────────────────────────────────
+// ── ValidateBlock: IdentityFile ─────────────────────────────────────────────
 
 func TestValidateBlock_IdentityFile_Missing(t *testing.T) {
 	b := blockWithParam(t, "IdentityFile", "/nonexistent/path/id_ed25519")
@@ -122,7 +122,7 @@ func TestValidateBlock_IdentityFile_CorrectPerms(t *testing.T) {
 	}
 }
 
-// ── ValidateBlock — ForwardAgent ─────────────────────────────────────────────
+// ── ValidateBlock: ForwardAgent ─────────────────────────────────────────────
 
 func TestValidateBlock_ForwardAgent_Invalid(t *testing.T) {
 	b := blockWithParam(t, "ForwardAgent", "maybe")
@@ -143,7 +143,7 @@ func TestValidateBlock_ForwardAgent_Valid(t *testing.T) {
 	}
 }
 
-// ── ValidateBlock — StrictHostKeyChecking ────────────────────────────────────
+// ── ValidateBlock: StrictHostKeyChecking ────────────────────────────────────
 
 func TestValidateBlock_StrictHostKeyChecking_Invalid(t *testing.T) {
 	b := blockWithParam(t, "StrictHostKeyChecking", "off")
@@ -164,7 +164,7 @@ func TestValidateBlock_StrictHostKeyChecking_Valid(t *testing.T) {
 	}
 }
 
-// ── ValidateBlock — User ─────────────────────────────────────────────────────
+// ── ValidateBlock: User ─────────────────────────────────────────────────────
 
 func TestValidateBlock_User_Empty(t *testing.T) {
 	b := blockWithParam(t, "User", "   ") // whitespace-only
@@ -175,7 +175,7 @@ func TestValidateBlock_User_Empty(t *testing.T) {
 	}
 }
 
-// ── ValidateConfig — duplicates ───────────────────────────────────────────────
+// ── ValidateConfig: duplicates ───────────────────────────────────────────────
 
 func TestValidateConfig_DuplicateHost_Error(t *testing.T) {
 	raw := `Host dupe
@@ -193,7 +193,7 @@ Host dupe
 }
 
 func TestValidateConfig_NoDuplicates_Clean(t *testing.T) {
-	c := threeHostConfig(t) // alpha, beta, gamma — all unique
+	c := threeHostConfig(t) // alpha, beta, gamma; all unique
 
 	results := config.ValidateConfig(&c)
 	if hasResult(results, config.LevelError, "Host") {
@@ -201,7 +201,7 @@ func TestValidateConfig_NoDuplicates_Clean(t *testing.T) {
 	}
 }
 
-// ── ValidateConfig — StrictHostKeyChecking in global / Host * ────────────────
+// ── ValidateConfig: StrictHostKeyChecking in global / Host * ────────────────
 
 // TestValidateConfig_StrictHostKeyChecking_Global_Error covers the security-
 // critical case: StrictHostKeyChecking no in the global block or Host * is a

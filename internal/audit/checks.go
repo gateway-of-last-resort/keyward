@@ -44,14 +44,14 @@ func checkPassphrase(key keys.Key) []AuditResult {
 
 	var results []AuditResult
 
-	// A public-only key legitimately has no private half — nothing to check.
+	// A public-only key legitimately has no private half; nothing to check.
 	if key.IsPublicOnly {
 		return results
 	}
 
 	// Not public-only, yet keys.Parse produced no usable private path: it saw a
 	// private file it couldn't recognise (junk/BOM before -----BEGIN). Don't
-	// stay silent — surface it.
+	// stay silent: surface it.
 	if key.PrivateKeyPath == "" {
 		return append(results, AuditResult{
 			KeyPath:  key.IdentityPath(),
@@ -77,7 +77,7 @@ func checkPassphrase(key keys.Key) []AuditResult {
 		var passphraseErr *ssh.PassphraseMissingError
 		switch {
 		case errors.As(err, &passphraseErr):
-			// key is protected — OK
+			// key is protected: OK
 		case err == nil:
 			results = append(results, AuditResult{
 				KeyPath:  key.PrivateKeyPath,

@@ -87,7 +87,7 @@ func parseSeverity(s string) (audit.Severity, bool) {
 
 // writeAuditText renders a human-readable audit report.
 func writeAuditText(w io.Writer, r audit.AuditReport) {
-	fmt.Fprintf(w, "SSH security audit — grade %s (%d/100)\n", r.Grade, r.Points)
+	fmt.Fprintf(w, "SSH security audit: grade %s (%d/100)\n", r.Grade, r.Points)
 	fmt.Fprintf(w, "%d critical, %d warning, %d info\n", r.CriticalCount, r.WarningCount, r.InfoCount)
 
 	if len(r.Results) == 0 {

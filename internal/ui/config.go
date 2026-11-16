@@ -701,7 +701,7 @@ func (m configModel) paneWidths() (leftW, rightW int) {
 // right edge of the pane so nothing ever touches the frame.
 const wallBuffer = 4
 
-// paramValueWidth is the visible window for a parameter value — shared by the
+// paramValueWidth is the visible window for a parameter value, shared by the
 // static row truncation and the edit input so the value column never moves
 // and never overflows the frame. Layout: 1 (lead) + 20 (key) + 2 (gap) +
 // value + wallBuffer = pane width.
@@ -854,20 +854,20 @@ func (m configModel) renderParams(width int) string {
 				m.editInput.View(),
 			)
 		case t.Type == config.COMMENT && focused && isCursor && !m.addingParam:
-			// A comment row holds the cursor like any other — 't' toggles it back
-			// into a live param — so it needs the same bar + fill. Without this the
+			// A comment row holds the cursor like any other ('t' toggles it back
+			// into a live param), so it needs the same bar + fill. Without this the
 			// cursor disappeared whenever it stepped onto a commented-out line.
 			row = selAccentStyle.Render("▎") + activeParamStyle.Width(width-1).Render(fitRight(safeDisplay(t.Raw), width-1))
 		case t.Type == config.COMMENT:
 			row = fmt.Sprintf(" %s", commentedStyle.Render(fitRight(safeDisplay(t.Raw), width-1)))
 		case focused && isCursor && !m.addingParam:
 			// Selected while the Params pane is focused: bar + bright fill. The
-			// bar shows only while Params is the active column — when focus is on
+			// bar shows only while Params is the active column: when focus is on
 			// Hosts this row falls through to the plain bright style below.
 			body := fmt.Sprintf("%-20s  %s", t.Key, fitRight(t.Value, valueW))
 			row = selAccentStyle.Render("▎") + activeParamStyle.Width(width-1).Render(body)
 		default:
-			// Every other param row: lavender key + bright value — no bar, no dim.
+			// Every other param row: lavender key + bright value; no bar, no dim.
 			row = fmt.Sprintf(" %s  %s",
 				paramKeyStyle.Render(fmt.Sprintf("%-20s", t.Key)),
 				nameStyle.Render(fitRight(t.Value, valueW)),

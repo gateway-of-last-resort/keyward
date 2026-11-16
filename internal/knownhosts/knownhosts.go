@@ -66,7 +66,7 @@ func Parse(path string) ([]Entry, error) {
 
 		marker, hosts, pubKey, comment, _, perr := ssh.ParseKnownHosts([]byte(line))
 		if perr != nil {
-			// Malformed or unsupported line — leave it in the file but don't list it.
+			// Malformed or unsupported line: leave it in the file but don't list it.
 			continue
 		}
 

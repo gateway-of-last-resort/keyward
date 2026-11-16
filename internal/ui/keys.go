@@ -238,7 +238,7 @@ func (m keyListModel) renderRow(item visibleItem, selected bool) string {
 
 	name := fitLeft(safeDisplay(item.key.IdentityPath()), colName)
 	algo := pad(item.key.Algorithm, colAlgo)
-	bits := pad("—", colBits)
+	bits := pad("-", colBits)
 	if item.key.BitSize > 0 {
 		bits = pad(fmt.Sprintf("%d", item.key.BitSize), colBits)
 	}
@@ -285,7 +285,7 @@ func fitLeft(s string, n int) string {
 //
 // Config tokens keep their raw line byte-for-byte so the file round-trips
 // exactly, which means a CRLF file carries a trailing '\r'. Printing that resets
-// the cursor to column 0 and overwrites the row already drawn there — and since
+// the cursor to column 0 and overwrites the row already drawn there, and since
 // the panes are joined line by line, the damage spills into the neighbouring
 // pane. An escape sequence in a key comment or file name would be worse (OSC 52
 // rewrites the clipboard), so the whole control range goes, C1 included. Tabs

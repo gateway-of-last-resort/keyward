@@ -18,7 +18,7 @@ var (
 	// Base
 	ColorBg      = lipgloss.Color("#0F0F13")
 	ColorSurface = lipgloss.Color("#1A1A1F")
-	ColorSelBg   = lipgloss.Color("#2E2B45") // selection highlight — brighter, faint purple tint
+	ColorSelBg   = lipgloss.Color("#2E2B45") // selection highlight: brighter, faint purple tint
 	ColorBorder  = lipgloss.Color("#2A2A33")
 	ColorFg      = lipgloss.Color("#E0E0E8")
 
@@ -35,7 +35,7 @@ var (
 	// Derived
 	colorDim = lipgloss.Color("#4A4A5A") // muted secondary text
 	// colorComment tones commented-out config lines down without hiding them.
-	// Dimmer than body text, but well clear of ColorBorder — that is the frame
+	// Dimmer than body text, but well clear of ColorBorder: that is the frame
 	// colour and sits about 1.5:1 against the background, i.e. unreadable as text.
 	colorComment = lipgloss.Color("#6B6B80")
 	colorInfo    = ColorLavender // info severity → lavender

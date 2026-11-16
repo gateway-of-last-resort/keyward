@@ -182,7 +182,7 @@ Host work
 // blockOf returns the index of the block whose tokens contain the raw line, or
 // -1. Comment attribution is about which block owns a line, so the tests below
 // assert on ownership rather than on the serialised bytes (which are identical
-// either way — every grouping writes the same tokens in the same order).
+// either way: every grouping writes the same tokens in the same order).
 func blockOf(c config.Config, rawLine string) int {
 	for i := range c.Blocks {
 		for _, tk := range c.Blocks[i].Tokens {
@@ -195,8 +195,8 @@ func blockOf(c config.Config, rawLine string) int {
 }
 
 // TestParseBytes_CommentAttribution pins which block owns a comment sitting
-// between two blocks. A run of comments directly above a Host — no blank line
-// in between — describes that Host and opens its block. Anything cut off from
+// between two blocks. A run of comments directly above a Host, with no blank line
+// in between, describes that Host and opens its block. Anything cut off from
 // the Host by a blank line trails the block above instead. Before this, every
 // pending comment was flushed into the following block, so a commented-out
 // param at the end of one Host surfaced under the next one.
@@ -310,7 +310,7 @@ func TestParseBytes_OnlyComments(t *testing.T) {
 	if c.Blocks != nil {
 		t.Errorf("want 0 blocks for comment-only config, got %d", len(c.Blocks))
 	}
-	// Must serialise back identically — no data loss.
+	// Must serialise back identically; no data loss.
 	if got := config.Serialize(&c); !bytes.Equal(got, []byte(raw)) {
 		t.Errorf("comment-only config changed after round-trip:\ngot:\n%s", got)
 	}
@@ -415,7 +415,7 @@ func TestParseBytes_WindowsLineEndings(t *testing.T) {
 }
 
 // TestParseBytes_OriginalSnapshot verifies that Config.Original is an
-// independent clone — mutating the source slice must not affect it.
+// independent clone: mutating the source slice must not affect it.
 func TestParseBytes_OriginalSnapshot(t *testing.T) {
 	raw := []byte("Host foo\n    User bar\n")
 	c := config.ParseBytes("fake", raw)
