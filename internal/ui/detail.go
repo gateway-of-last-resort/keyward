@@ -34,6 +34,9 @@ type keyDetailModel struct {
 	rotInputs     [3]textinput.Model // 0=comment, 1=passphrase, 2=confirm
 	rotateFocus   int
 	rotFormErr    string
+	// rotEmptyAsked is set once the form has warned about an empty passphrase;
+	// the next submit goes through.
+	rotEmptyAsked bool
 
 	// metadata edit mode
 	editing   bool
@@ -278,6 +281,7 @@ func (m keyDetailModel) enterRotateForm() keyDetailModel {
 	m.rotInputs = [3]textinput.Model{comment, pass, conf}
 	m.rotateFocus = 0
 	m.rotFormErr = ""
+	m.rotEmptyAsked = false
 	m.confirmRotate = true
 	return m
 }
@@ -309,6 +313,10 @@ func (m keyDetailModel) updateRotateForm(msg tea.KeyMsg) (keyDetailModel, tea.Cm
 	}
 	var cmd tea.Cmd
 	m.rotInputs[m.rotateFocus], cmd = m.rotInputs[m.rotateFocus].Update(msg)
+	if m.rotEmptyAsked {
+		m.rotEmptyAsked = false
+		m.rotFormErr = ""
+	}
 	return m, cmd
 }
 
@@ -322,6 +330,11 @@ func (m keyDetailModel) submitRotate() (keyDetailModel, tea.Cmd) {
 		m.rotInputs[m.rotateFocus].Blur()
 		m.rotateFocus = 1
 		m.rotInputs[1].Focus()
+		return m, nil
+	}
+	if pass == "" && !m.rotEmptyAsked {
+		m.rotEmptyAsked = true
+		m.rotFormErr = "no passphrase: the new key will be stored unencrypted. Press enter again to rotate anyway"
 		return m, nil
 	}
 	comment := m.rotInputs[0].Value()
@@ -638,7 +651,10 @@ func (m keyDetailModel) viewRotateForm() string {
 		)
 	}
 
-	if m.rotFormErr != "" {
+	switch {
+	case m.rotEmptyAsked:
+		sb.WriteString("\n" + warnMsgStyle.Render("  ⚠  "+m.rotFormErr))
+	case m.rotFormErr != "":
 		sb.WriteString("\n" + formErrorStyle.Render("  ✗  "+m.rotFormErr))
 	}
 	return sb.String()
