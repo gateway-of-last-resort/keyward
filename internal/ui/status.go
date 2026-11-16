@@ -102,10 +102,30 @@ func (m Model) prompt() string {
 	return ""
 }
 
-// messageLines renders the message area: the pending confirmation, else the
-// current status message, wrapped to the frame and capped at maxStatusLines.
-// It returns nil when there is nothing to show.
+// messageLines renders the message area: the status lines, then the active
+// screen's input line. It returns nil when there is nothing to show.
 func (m Model) messageLines() []string {
+	lines := m.statusLines()
+	if in := m.inputLine(); in != "" {
+		// One column of gutter, matching the hints bar.
+		lines = append(lines, " "+in)
+	}
+	return lines
+}
+
+// inputLine returns the active screen's search or filter field, which sits at
+// the bottom of the message area so it is typed where messages are read.
+func (m Model) inputLine() string {
+	switch m.active {
+	case ScreenKeys:
+		return m.keyList.inputLine()
+	}
+	return ""
+}
+
+// statusLines renders the pending confirmation, else the current status
+// message, wrapped to the frame and capped at maxStatusLines.
+func (m Model) statusLines() []string {
 	level, text := m.status.level, m.status.text
 	if p := m.prompt(); p != "" {
 		level, text = statusNotice, p
