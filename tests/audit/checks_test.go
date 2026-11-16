@@ -343,3 +343,36 @@ func TestCheckIdentityFile_SpecialValues(t *testing.T) {
 		t.Errorf("unexpected %s 'Identity file does not exist' finding", sev)
 	}
 }
+
+// ssh offers id_ed25519, id_rsa and the other default names without any
+// IdentityFile, so such a key is not unused just because no host names it.
+func TestAudit_DefaultIdentityNamesAreNotUnlinked(t *testing.T) {
+	tests := []struct {
+		name         string
+		wantUnlinked bool
+	}{
+		{"id_ed25519", false},
+		{"id_rsa", false},
+		{"work_ed25519", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if _, err := keys.GenerateKeys(dir, keys.GenerateOptions{
+				Algorithm: keys.AlgorithmEd25519, Filename: tt.name, Passphrase: []byte("pw"),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			ks, err := keys.Parse(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := config.ParseBytes("config", []byte("Host h\n    HostName example.com\n"))
+			results := audit.Run(ks, &c, dir).Results
+
+			if _, unlinked := hasMessage(results, "key not linked to any host"); unlinked != tt.wantUnlinked {
+				t.Errorf("unlinked = %v, want %v", unlinked, tt.wantUnlinked)
+			}
+		})
+	}
+}
