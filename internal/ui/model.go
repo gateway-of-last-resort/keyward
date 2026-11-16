@@ -198,7 +198,7 @@ func navigateDetail(idx int) tea.Cmd {
 }
 
 // tabScreens is the ordered list of screens shown in the tab bar.
-// ScreenDetail is intentionally excluded — it's a sub-screen of ScreenKeys.
+// ScreenDetail is intentionally excluded, since it's a sub-screen of ScreenKeys.
 var tabScreens = []Screen{
 	ScreenKeys,
 	ScreenAudit,
@@ -252,7 +252,7 @@ type agentLoadedMsg struct{ loaded map[string]bool }
 type agentAddedMsg struct{}
 
 // refreshAgentCmd queries the ssh-agent for its loaded fingerprints. A missing
-// agent is not an error — it just yields an empty set.
+// agent is not an error; it just yields an empty set.
 func refreshAgentCmd() tea.Cmd {
 	return func() tea.Msg {
 		loaded, err := kagent.LoadedFingerprints()
@@ -488,7 +488,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case settingsSSHDirChangedMsg:
-		// Don't commit the new dir or persist prefs yet — wait for a
+		// Don't commit the new dir or persist prefs yet. Wait for a
 		// successful scan so a bad path can't blank the key list.
 		return m, m.reloadKeysFrom(msg.sshDir)
 
@@ -514,8 +514,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.keyList = newKeyListModel(m.keys, m.report.Results, m.sshDir)
 		// Rebuilding those two screens drops their width/height; push the sizes
-		// back before returning. Without this the panes render with height 0 —
-		// their row windows clamp to a single line — until the next navigation
+		// back before returning. Without this the panes render with height 0:
+		// their row windows clamp to a single line, until the next navigation
 		// happens to call propagateSize again.
 		m = m.propagateSize()
 		// Persist the SSH dir only after a successful scan.
@@ -719,7 +719,7 @@ func (m Model) viewActive() string {
 	return ""
 }
 
-// renderWidth returns the effective outer width — capped at contentWidth.
+// renderWidth returns the effective outer width, capped at contentWidth.
 func (m Model) renderWidth() int {
 	if m.width < contentWidth {
 		return m.width

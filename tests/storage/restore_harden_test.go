@@ -24,7 +24,7 @@ type tarEntry struct {
 }
 
 // writeBackupArchive builds a tar of entries, encrypts it to id, and writes it
-// to path — used to craft hostile archives CreateBackup would never produce.
+// to path (used to craft hostile archives CreateBackup would never produce).
 func writeBackupArchive(t *testing.T, path string, id *age.X25519Identity, entries []tarEntry) {
 	t.Helper()
 	var buf bytes.Buffer

@@ -113,7 +113,7 @@ func TestGenerate_RSA_ExplicitBitSize(t *testing.T) {
 }
 
 // TestGenerate_RSA_DefaultBitSize verifies that BitSize=0 produces a 4096-bit RSA key.
-// This test is intentionally slow (~2 s) — run with -timeout 30s.
+// This test is intentionally slow (~2 s): run with -timeout 30s.
 func TestGenerate_RSA_DefaultBitSize(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping 4096-bit RSA generation in short mode")

@@ -1,7 +1,7 @@
 package ui
 
 // Headless TUI tests. They drive the Bubble Tea sub-models' update/view methods
-// directly with synthesised key messages and assert on the resulting state —
+// directly with synthesised key messages and assert on the resulting state;
 // no terminal is involved. Each test maps to one or more items from
 // docs/manual-testing.md; the section numbers are referenced in test names.
 
@@ -59,7 +59,7 @@ func k(s string) tea.KeyMsg {
 }
 
 // writeDummyBackups creates placeholder backup files in dir (newest behaviour
-// is irrelevant for bounds testing — only the count and ordering matter).
+// is irrelevant for bounds testing: only the count and ordering matter).
 func writeDummyBackups(dir string, names ...string) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
@@ -163,7 +163,7 @@ func fullModel(t *testing.T) Model {
 
 // TestFullProgram_RendersEveryScreen tabs through the whole program end to end and
 // asserts each screen both becomes active in the expected order and renders a
-// non-empty view without panicking — the full-program complement to the isolated
+// non-empty view without panicking: the full-program complement to the isolated
 // sub-model tests. Colour is not asserted (lipgloss strips it under `go test`).
 func TestFullProgram_RendersEveryScreen(t *testing.T) {
 	m := fullModel(t)
@@ -330,7 +330,7 @@ func writeKeyPair(t *testing.T, dir, name string, private []byte) {
 
 // TestDeleteKey_LeavesNothingOnDisk is the regression test for the reported bug:
 // deleting a key whose private half could not be parsed removed only the .pub and
-// left the private file behind — and because keys.Parse needs the .pub to discover
+// left the private file behind, and because keys.Parse needs the .pub to discover
 // such a file, it then became invisible. Asserting the directory is empty rather
 // than stat-ing individual paths also covers .bak siblings.
 func TestDeleteKey_LeavesNothingOnDisk(t *testing.T) {
@@ -675,7 +675,7 @@ func TestNav_QQuitsFromKeys(t *testing.T) {
 	}
 }
 
-// §4.8 — q while searching types the letter instead of quitting.
+// §4.8: q while searching types the letter instead of quitting.
 func TestNav_QDoesNotQuitWhileSearching(t *testing.T) {
 	m := Model{active: ScreenKeys}
 	m.keyList = newKeyListModel(nil, nil, "")
@@ -709,7 +709,7 @@ func TestKeys_SearchFilters(t *testing.T) { // §4.4
 	}
 }
 
-// §4.5 — backspace deletes whole runes (UTF-8), never panics on multibyte input.
+// §4.5: backspace deletes whole runes (UTF-8), never panics on multibyte input.
 func TestKeys_SearchBackspaceByRune(t *testing.T) {
 	m := newKeyListModel(keyFixture(), nil, "")
 	m.searching = true
@@ -746,7 +746,7 @@ func TestKeys_SearchEscClearsEnterKeeps(t *testing.T) { // §4.6
 	}
 }
 
-// §4.9 — 'i' opens an inline import prompt; typing edits the path, esc cancels.
+// §4.9: 'i' opens an inline import prompt; typing edits the path, esc cancels.
 func TestKeys_ImportModeToggle(t *testing.T) {
 	m := newKeyListModel(keyFixture(), nil, "/tmp/ssh")
 	m, _ = m.update(k("i"))
@@ -804,7 +804,7 @@ func TestKeys_ImportKeepsListSize(t *testing.T) {
 // Regression: saving the config triggers a re-scan, and handling the result
 // rebuilds both the config editor and the key list from scratch. That drops
 // their width/height, and the Hosts/Parameters panes clamp their row windows to
-// a single line — so right after a save the editor showed one host and one
+// a single line, so right after a save the editor showed one host and one
 // param until the user switched tabs (navigate happens to call propagateSize).
 func TestConfig_ReloadKeepsPaneSize(t *testing.T) {
 	cfg := config.ParseBytes("/home/u/.ssh/config", []byte("Host a\n    User a\n\nHost b\n    User b\n"))
@@ -1150,7 +1150,7 @@ func TestKeys_KeysWithoutUsablePrivateKeyAreNamed(t *testing.T) {
 // Regression: a CRLF config wiped rows off the screen. Comment rows render the
 // token's Raw line (so a commented-out param shows exactly as written), and on
 // a CRLF file that Raw ends in '\r'. Printing it reset the cursor to column 0
-// and overwrote whatever was already on that row — including the host name in
+// and overwrote whatever was already on that row, including the host name in
 // the neighbouring pane, since the two panes are joined line by line. Reported
 // on Windows 26.07: the first host's name vanished and the divider jumped.
 func TestConfig_CRLFCommentDoesNotCorruptRender(t *testing.T) {
@@ -1889,7 +1889,7 @@ func TestSettings_SSHDirInlineEditCancel(t *testing.T) {
 }
 
 // A nonexistent path must be rejected in the form and must NOT emit a
-// dir-changed message — otherwise the key list would be blanked and a bad
+// dir-changed message; otherwise the key list would be blanked and a bad
 // path persisted to prefs.
 func TestSettings_SSHDirNonexistentRejected(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "nope")
@@ -2073,7 +2073,7 @@ func TestFitRight(t *testing.T) {
 	}
 }
 
-// Editing an overlong value must scroll horizontally inside a fixed window —
+// Editing an overlong value must scroll horizontally inside a fixed window;
 // no rendered line may ever exceed the pane width and push the frame out.
 func TestConfig_LongValueNeverOverflows(t *testing.T) {
 	cfg, dir := loadConfig(t)

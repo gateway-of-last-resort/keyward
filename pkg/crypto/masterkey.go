@@ -298,7 +298,7 @@ func LoadMasterKey(path, password string) (age.Identity, error) {
 
 	// string(decrypted) copies the secret into a Go string that ParseX25519Identity
 	// requires; like the write path, that string's backing array can't be zeroed
-	// and survives until GC. Same age-API limitation, same residual window — the
+	// and survives until GC. Same age-API limitation, same residual window: the
 	// decrypted []byte itself is still zeroed above. See SECURITY.md.
 	identity, err := age.ParseX25519Identity(string(decrypted))
 	if err != nil {

@@ -146,7 +146,7 @@ func group(tokens []Token) (Block, []Block) {
 				blocks = append(blocks, *current)
 			} else {
 				// Nothing above the first Host to trail, and the Global block has
-				// no UI — keep the whole run with the first block so a file-header
+				// no UI, so keep the whole run with the first block so a file-header
 				// comment stays visible and editable.
 				adjacent = pending
 			}

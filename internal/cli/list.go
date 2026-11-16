@@ -6,7 +6,7 @@ import (
 	"io"
 )
 
-// keyInfo is the compact, stable JSON/text shape for `keyward list` — a curated
+// keyInfo is the compact, stable JSON/text shape for `keyward list`: a curated
 // projection of keys.Key that avoids leaking internal fields.
 type keyInfo struct {
 	Path          string `json:"path"`

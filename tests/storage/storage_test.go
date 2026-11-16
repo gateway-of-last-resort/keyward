@@ -168,7 +168,7 @@ func TestSaveLoad_StampsSchemaVersion(t *testing.T) {
 
 // TestLoad_LegacyFileHasZeroSchemaVersion emulates a metadata file written before
 // versioning existed (v0.5.x): its JSON has no SchemaVersion field. Load must read
-// it successfully and report SchemaVersion 0 — the backward-read guarantee that the
+// it successfully and report SchemaVersion 0: the backward-read guarantee that the
 // format-stability policy commits to.
 func TestLoad_LegacyFileHasZeroSchemaVersion(t *testing.T) {
 	dir := t.TempDir()
@@ -689,7 +689,7 @@ func TestCreateBackup_ReportsSkippedUnreadable(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.Chmod(locked, 0600) })
-	// Root ignores the 0000 mode, so the file wouldn't be skipped — skip then.
+	// Root ignores the 0000 mode, so the file wouldn't be skipped: skip then.
 	if _, err := os.ReadFile(locked); err == nil {
 		t.Skip("cannot make a file unreadable (running as root?)")
 	}

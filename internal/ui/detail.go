@@ -409,7 +409,7 @@ func (m keyDetailModel) updateEdit(msg tea.KeyMsg) (keyDetailModel, tea.Cmd) {
 		return m, nil
 	}
 
-	// tab key has empty Runes in bubbletea — insert a tab character explicitly
+	// tab key has empty Runes in bubbletea, so insert a tab character explicitly
 	if msg.String() == "tab" {
 		synth := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'\t'}}
 		var cmd tea.Cmd
@@ -526,10 +526,10 @@ func (m keyDetailModel) view() string {
 
 	field("Algorithm", k.Algorithm)
 	field("Bit size", fmt.Sprintf("%d", k.BitSize))
-	field("Comment", ifEmpty(safeDisplay(k.Comment), "—"))
-	field("Fingerprint", ifEmpty(k.Fingerprint, "—"))
+	field("Comment", ifEmpty(safeDisplay(k.Comment), "-"))
+	field("Fingerprint", ifEmpty(k.Fingerprint, "-"))
 	// ModifiedAt is only read off a private file that parsed.
-	modified := "—"
+	modified := "-"
 	if !k.ModifiedAt.IsZero() {
 		modified = k.ModifiedAt.Format("2006-01-02 15:04:05")
 	}
@@ -549,7 +549,7 @@ func (m keyDetailModel) view() string {
 	case k.UnparsedPrivatePath != "":
 		field("Private path", safeDisplay(k.UnparsedPrivatePath)+"  "+warnMsgStyle.Render("(not recognized)"))
 	default:
-		field("Private path", "—")
+		field("Private path", "-")
 	}
 	if k.PublicKeyPath != "" {
 		field("Public path", safeDisplay(k.PublicKeyPath))
@@ -700,7 +700,7 @@ func wrapText(s string, width int) []string {
 		line := []rune{}
 		for _, word := range words {
 			wr := []rune(word)
-			// word itself exceeds width — split it
+			// word itself exceeds width, so split it
 			for len(wr) > 0 {
 				space := width - len(line)
 				if len(line) > 0 {

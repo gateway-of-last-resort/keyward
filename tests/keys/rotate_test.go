@@ -25,7 +25,7 @@ func TestRotateKey_CrashSafe(t *testing.T) {
 		t.Fatalf("RotateKey: %v", err)
 	}
 
-	// The private key must still live at its original path — never only as .bak.
+	// The private key must still live at its original path; never only as .bak.
 	if _, err := os.Stat(orig.PrivateKeyPath); err != nil {
 		t.Fatalf("live private key missing after rotation: %v", err)
 	}
@@ -118,8 +118,8 @@ func TestRotateKey_NoPublicKey(t *testing.T) {
 	}
 }
 
-// A generation failure must leave the existing key completely untouched — no
-// rename, no .bak — since generation now happens before anything live is moved.
+// A generation failure must leave the existing key completely untouched: no
+// rename, no .bak, since generation now happens before anything live is moved.
 func TestRotateKey_GenerationFailureLeavesKeyIntact(t *testing.T) {
 	dir := t.TempDir()
 	orig, err := keys.GenerateKeys(dir, generateOpts(dir, "id_ed25519"))

@@ -90,7 +90,7 @@ func Run(version string, args []string, stdout, stderr io.Writer) int {
 }
 
 func usage(w io.Writer) {
-	fmt.Fprint(w, `keyward — TUI manager for SSH keys, config, and security audit
+	fmt.Fprint(w, `keyward: TUI manager for SSH keys, config, and security audit
 
 Usage:
   keyward                 launch the interactive TUI

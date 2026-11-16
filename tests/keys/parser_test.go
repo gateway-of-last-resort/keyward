@@ -401,7 +401,7 @@ func TestParse_Comment(t *testing.T) {
 }
 
 // TestParse_ModifiedAt verifies that ModifiedAt reflects mtime, not birthtime.
-// The field must never be named CreatedAt — this test enforces the contract.
+// The field must never be named CreatedAt. This test enforces the contract.
 func TestParse_ModifiedAt_IsMtime(t *testing.T) {
 	dir := t.TempDir()
 	writeEd25519Pair(t, dir, "id_ed25519", "", nil)

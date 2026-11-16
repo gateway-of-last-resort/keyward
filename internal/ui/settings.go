@@ -41,7 +41,7 @@ type settingsModel struct {
 	// start another one against the same file.
 	changing bool
 
-	// ssh dir field — edited inline in the menu (no separate screen)
+	// ssh dir field, edited inline in the menu (no separate screen)
 	sshDirInput   textinput.Model
 	editingSSHDir bool
 
@@ -165,7 +165,7 @@ func (m settingsModel) updateMenu(msg tea.KeyMsg) (settingsModel, tea.Cmd) {
 			m.oldInput.Focus()
 			m.passFocus = 0
 		case 1:
-			// Edit inline in the menu — no separate screen.
+			// Edit inline in the menu; no separate screen.
 			m.editingSSHDir = true
 			m.sshDirInput.Width = m.sshDirWidth()
 			m.sshDirInput.SetValue(m.sshDir)
@@ -375,7 +375,7 @@ func (m settingsModel) viewMenu() string {
 		} else {
 			sb.WriteString("  " + dimStyle.Render(label))
 		}
-		if i == 1 { // SSH directory — value (or inline editor) in the value column
+		if i == 1 { // SSH directory: value (or inline editor) in the value column
 			sb.WriteString(settingsValuePad(label))
 			if m.editingSSHDir {
 				m.sshDirInput.Width = m.sshDirWidth()
