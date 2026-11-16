@@ -219,6 +219,77 @@ func checkAge(key keys.Key) []AuditResult {
 	return results
 }
 
+// certExpiryNotice is how long before its end a certificate is worth mentioning.
+const certExpiryNotice = 14 * 24 * time.Hour
+
+// checkCertificate reports an SSH certificate that has expired or is about to.
+// A certificate file is listed as a public-only key whose type ends in
+// -cert-v01@openssh.com.
+func checkCertificate(key keys.Key) []AuditResult {
+	if !strings.HasSuffix(key.Algorithm, "-cert-v01@openssh.com") || key.PublicKeyPath == "" {
+		return nil
+	}
+	data, err := os.ReadFile(key.PublicKeyPath)
+	if err != nil {
+		return nil
+	}
+	pub, _, _, _, err := ssh.ParseAuthorizedKey(data)
+	if err != nil {
+		return nil
+	}
+	cert, ok := pub.(*ssh.Certificate)
+	if !ok || cert.ValidBefore == ssh.CertTimeInfinity {
+		return nil
+	}
+	// A value past the int64 range is as good as forever.
+	if cert.ValidBefore > 1<<62 {
+		return nil
+	}
+	end := time.Unix(int64(cert.ValidBefore), 0)
+	result := AuditResult{
+		KeyPath:  key.IdentityPath(),
+		Category: CategoryKey,
+		Fix:      "Request a new certificate from your CA",
+	}
+	switch left := time.Until(end); {
+	case left <= 0:
+		result.Severity = Warning
+		result.Message = "SSH certificate expired on " + end.Format("2006-01-02")
+	case left <= certExpiryNotice:
+		result.Severity = Info
+		result.Message = "SSH certificate expires on " + end.Format("2006-01-02")
+	default:
+		return nil
+	}
+	return []AuditResult{result}
+}
+
+// checkDuplicateKeys reports files that hold the same key. Metadata is stored
+// per fingerprint, so such copies share their tags and notes.
+func checkDuplicateKeys(allKeys []keys.Key) []AuditResult {
+	var results []AuditResult
+	first := map[string]string{}
+	for _, key := range allKeys {
+		if key.Fingerprint == "" {
+			continue
+		}
+		path := key.IdentityPath()
+		orig, seen := first[key.Fingerprint]
+		if !seen {
+			first[key.Fingerprint] = path
+			continue
+		}
+		results = append(results, AuditResult{
+			KeyPath:  path,
+			Severity: Info,
+			Category: CategoryKey,
+			Message:  "Same key as " + filepath.Base(orig),
+			Fix:      "Remove the copy you do not use; both share one set of tags and notes",
+		})
+	}
+	return results
+}
+
 func checkStrictHostKeyChecking(cfg *config.Config) []AuditResult {
 	var results []AuditResult
 	for _, scope := range configScopes(cfg) {
@@ -341,12 +412,28 @@ func checkSSHAgent() []AuditResult {
 	if runtime.GOOS == "windows" {
 		return nil
 	}
-	if os.Getenv("SSH_AUTH_SOCK") == "" {
-		results = append(results, AuditResult{
+	sock := os.Getenv("SSH_AUTH_SOCK")
+	if sock == "" {
+		return append(results, AuditResult{
 			Severity: Info,
 			Category: CategorySystem,
 			Message:  "ssh-agent not running",
 			Fix:      "Start ssh-agent: eval $(ssh-agent -s)",
+		})
+	}
+	// Anyone who can connect to the socket can use the loaded keys. An open
+	// socket is still safe inside a directory only its owner can enter.
+	info, err := os.Stat(sock)
+	if err != nil || info.Mode().Perm()&0o077 == 0 {
+		return results
+	}
+	if dir, err := os.Stat(filepath.Dir(sock)); err == nil && dir.Mode().Perm()&0o077 != 0 {
+		results = append(results, AuditResult{
+			KeyPath:  sock,
+			Severity: Warning,
+			Category: CategorySystem,
+			Message:  "ssh-agent socket is accessible by group/others",
+			Fix:      "Restart ssh-agent so it creates its socket in a private directory",
 		})
 	}
 	return results

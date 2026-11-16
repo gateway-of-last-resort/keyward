@@ -376,3 +376,143 @@ func TestAudit_DefaultIdentityNamesAreNotUnlinked(t *testing.T) {
 		})
 	}
 }
+
+// writeCert signs a user certificate for a fresh key and writes it the way
+// ssh-keygen does, as <name>-cert.pub.
+func writeCert(t *testing.T, dir, name string, validBefore time.Time) {
+	t.Helper()
+	_, caPriv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca, err := ssh.NewSignerFromKey(caPriv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sshPub, err := ssh.NewPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert := &ssh.Certificate{
+		Key: sshPub, CertType: ssh.UserCert, KeyId: "test", ValidPrincipals: []string{"user"},
+		ValidAfter: uint64(time.Now().Add(-time.Hour).Unix()), ValidBefore: uint64(validBefore.Unix()),
+	}
+	if err := cert.SignCert(rand.Reader, ca); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, name+"-cert.pub"), ssh.MarshalAuthorizedKey(cert), 0644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAudit_CertificateExpiry(t *testing.T) {
+	tests := []struct {
+		name     string
+		validFor time.Duration
+		message  string
+		severity audit.Severity
+	}{
+		{"expired", -24 * time.Hour, "SSH certificate expired on", audit.Warning},
+		{"expiring soon", 3 * 24 * time.Hour, "SSH certificate expires on", audit.Info},
+		{"valid for a year", 365 * 24 * time.Hour, "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeCert(t, dir, "id_ed25519", time.Now().Add(tt.validFor))
+			ks, err := keys.Parse(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			results := audit.Run(ks, nil, dir).Results
+
+			sev, found := hasMessage(results, "SSH certificate")
+			if tt.message == "" {
+				if found {
+					t.Fatalf("a valid certificate produced a finding: %+v", results)
+				}
+				return
+			}
+			if _, ok := hasMessage(results, tt.message); !ok || sev != tt.severity {
+				t.Fatalf("want %q at %s, got severity %q in %+v", tt.message, tt.severity, sev, results)
+			}
+		})
+	}
+}
+
+// Two files holding one key share a fingerprint, and with it their tags and
+// notes in the vault, so the copy is worth pointing out.
+func TestAudit_DuplicateKeys(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := keys.GenerateKeys(dir, keys.GenerateOptions{
+		Algorithm: keys.AlgorithmEd25519, Filename: "id_main", Passphrase: []byte("pw"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, suffix := range []string{"", ".pub"} {
+		data, err := os.ReadFile(filepath.Join(dir, "id_main"+suffix))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "id_main_copy"+suffix), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ks, err := keys.Parse(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var dups []audit.AuditResult
+	for _, r := range audit.Run(ks, nil, dir).Results {
+		if strings.HasPrefix(r.Message, "Same key as") {
+			dups = append(dups, r)
+		}
+	}
+	if len(dups) != 1 || filepath.Base(dups[0].KeyPath) != "id_main_copy" || dups[0].Message != "Same key as id_main" {
+		t.Fatalf("duplicates = %+v, want one finding on id_main_copy", dups)
+	}
+}
+
+// An agent socket others can connect to lets them use the loaded keys, unless
+// the directory around it keeps them out.
+func TestAudit_AgentSocketPermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the agent check does not run on Windows")
+	}
+	tests := []struct {
+		name          string
+		dirMode, mode os.FileMode
+		want          bool
+	}{
+		{"private socket", 0755, 0600, false},
+		{"open socket in a private directory", 0700, 0666, false},
+		{"open socket in an open directory", 0755, 0666, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			// The check only reads modes, so a plain file stands in for the socket.
+			sock := filepath.Join(dir, "agent.sock")
+			if err := os.WriteFile(sock, nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(sock, tt.mode); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(dir, tt.dirMode); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("SSH_AUTH_SOCK", sock)
+
+			_, got := hasMessage(audit.Run(nil, nil, t.TempDir()).Results, "ssh-agent socket is accessible")
+			if got != tt.want {
+				t.Errorf("finding = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
