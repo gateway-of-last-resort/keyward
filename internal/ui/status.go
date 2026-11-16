@@ -119,6 +119,8 @@ func (m Model) inputLine() string {
 	switch m.active {
 	case ScreenKeys:
 		return m.keyList.inputLine()
+	case ScreenConfig:
+		return m.cfgEditor.inputLine()
 	}
 	return ""
 }

@@ -35,8 +35,10 @@ func RemoveBlock(c *Config, idx int) bool {
 	return true
 }
 
-// DuplicateBlock appends a copy of the block at idx with newPattern.
-// Returns false if idx is out of range.
+// DuplicateBlock inserts a copy of the block at idx with newPattern right
+// after it: ssh takes the first value it finds, so a copy placed after a later
+// "Host *" would not behave like the original. Returns false if idx is out of
+// range.
 func DuplicateBlock(c *Config, idx int, newPattern string) bool {
 	if idx < 0 || idx >= len(c.Blocks) {
 		return false
@@ -52,7 +54,7 @@ func DuplicateBlock(c *Config, idx int, newPattern string) bool {
 			break
 		}
 	}
-	c.Blocks = append(c.Blocks, newBlock)
+	c.Blocks = slices.Insert(c.Blocks, idx+1, newBlock)
 	c.Modified = true
 	return true
 }

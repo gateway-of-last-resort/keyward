@@ -121,6 +121,9 @@ func TestDuplicateBlock_CreatesIndependentCopy(t *testing.T) {
 	if !ok {
 		t.Fatal("DuplicateBlock: expected true, got false")
 	}
+	if got := c.Blocks[1].Pattern; got != "alpha-copy" {
+		t.Errorf("block after the original = %q, want the copy", got)
+	}
 
 	orig := findBlock(&c, "alpha")
 	copy_ := findBlock(&c, "alpha-copy")
