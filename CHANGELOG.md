@@ -64,6 +64,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Deleting or rotating one of two files that hold the same key keeps the
+  tags and note of the other.** Metadata is stored per key, and removing either
+  copy used to erase it for both.
 - **Restore keeps symlinks.** A `~/.ssh/config` linked into a dotfiles tree was
   replaced by a regular file; it is now restored into the file the link points
   to, as a config save already did.

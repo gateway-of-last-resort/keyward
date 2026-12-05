@@ -401,7 +401,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		if m.store != nil {
-			if msg.oldFingerprint != "" {
+			if msg.oldFingerprint != "" && !fingerprintInUse(m.keys, msg.oldFingerprint) {
 				_ = storage.Delete(m.store, msg.oldFingerprint)
 			}
 			if msg.newKey.Fingerprint != "" {
@@ -466,10 +466,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case keyDeletedMsg:
 		for i, k := range m.keys {
 			if k.IdentityPath() == msg.path {
-				if m.store != nil && k.Fingerprint != "" {
+				m.keys = append(m.keys[:i], m.keys[i+1:]...)
+				if m.store != nil && k.Fingerprint != "" && !fingerprintInUse(m.keys, k.Fingerprint) {
 					_ = storage.Delete(m.store, k.Fingerprint)
 				}
-				m.keys = append(m.keys[:i], m.keys[i+1:]...)
 				break
 			}
 		}
@@ -876,6 +876,18 @@ func screenHint(s Screen) string {
 		return "↑/↓  navigate  ·  enter  select  ·  esc  back  ·  " + nav
 	}
 	return nav
+}
+
+// fingerprintInUse reports whether a listed key has fingerprint fp. Metadata is
+// stored per fingerprint, so two files holding one key share an entry, and it
+// must outlive either file alone.
+func fingerprintInUse(ks []keys.Key, fp string) bool {
+	for _, k := range ks {
+		if k.Fingerprint == fp {
+			return true
+		}
+	}
+	return false
 }
 
 // saveStore encrypts and writes the metadata store to disk in a background command.
