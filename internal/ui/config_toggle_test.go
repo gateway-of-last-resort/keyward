@@ -10,7 +10,7 @@ import (
 // refused toggle must not mark the config as changed.
 func TestConfig_RefusedToggleLeavesConfigUnmodified(t *testing.T) {
 	c := config.ParseBytes("/ssh/config", []byte("Host a\n    # just a note\n"))
-	m := newConfigModel(&c, "/ssh")
+	m := newConfigModel(&c, "/ssh", t.TempDir())
 	m, _ = m.update(k("enter"))
 	m, cmd := m.update(k("t"))
 	if m.cfg.Modified {

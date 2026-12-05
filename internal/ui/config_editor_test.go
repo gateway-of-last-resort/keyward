@@ -10,7 +10,7 @@ import (
 func editorFor(t *testing.T, raw string) configModel {
 	t.Helper()
 	c := config.ParseBytes("/ssh/config", []byte(raw))
-	m := newConfigModel(&c, "/ssh")
+	m := newConfigModel(&c, "/ssh", t.TempDir())
 	m.width, m.height = 118, 24
 	return m
 }

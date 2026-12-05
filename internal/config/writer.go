@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -88,33 +89,30 @@ func serializeFile(global []Token, blocks []Block, original []byte) []byte {
 	return []byte(sb.String())
 }
 
-func backup(path string) error {
+// historyStamp is the time format in history copy names.
+const historyStamp = "2006-01-02_15-04-05"
 
+// keepHistory is how many history copies are kept per file.
+const keepHistory = 5
+
+// ErrNoHistoryDir means a save was asked for without a directory for the
+// history copies, which every save writes before it replaces the file.
+var ErrNoHistoryDir = errors.New("no directory for config history copies")
+
+// writeHistory copies the current contents of path into historyDir as
+// <name>_<time>.bak, where name is the file's base name. A missing file has
+// nothing to keep.
+func writeHistory(path, historyDir string) error {
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		return nil
 	} else if err != nil {
 		return err
 	}
-
-	backupPath := filepath.Join(filepath.Dir(path), "config.bak")
-	err = fsutil.WriteAtomic(backupPath, data, 0600)
-	if err != nil {
+	if err := os.MkdirAll(historyDir, 0700); err != nil {
 		return err
 	}
-
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return err
-	}
-	backupDir := filepath.Join(home, ".keyward", "backups", "config")
-
-	err = os.MkdirAll(backupDir, 0700)
-	if err != nil {
-		return err
-	}
-
-	historyPath, err := fsutil.ReserveName(backupDir, "config_"+time.Now().Format("2006-01-02_15-04-05"), ".bak")
+	historyPath, err := fsutil.ReserveName(historyDir, filepath.Base(path)+"_"+time.Now().Format(historyStamp), ".bak")
 	if err != nil {
 		return err
 	}
@@ -125,32 +123,34 @@ func backup(path string) error {
 	return nil
 }
 
-func rotateBackup(dir string) error {
+// historyName matches the history copies of the file named name, and only
+// those: a copy of "config" must not be counted with one of "config_work".
+func historyName(name string) *regexp.Regexp {
+	return regexp.MustCompile(`^` + regexp.QuoteMeta(name) + `_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(_\d{2})?\.bak$`)
+}
 
+// pruneHistory keeps the newest keepHistory history copies of the file named
+// name in dir. Names sort by time, the "_NN" suffix after the bare stamp.
+func pruneHistory(dir, name string) error {
 	files, err := os.ReadDir(dir)
 	if err != nil {
 		return err
 	}
-	backups := []string{}
-
-	for _, file := range files {
-		if !file.IsDir() {
-			if strings.HasPrefix(file.Name(), "config_") {
-				backups = append(backups, file.Name())
-			}
+	match := historyName(name)
+	var copies []string
+	for _, f := range files {
+		if !f.IsDir() && match.MatchString(f.Name()) {
+			copies = append(copies, f.Name())
 		}
 	}
-
+	if len(copies) <= keepHistory {
+		return nil
+	}
+	slices.Sort(copies)
 	var errs []error
-	if len(backups) > 5 {
-		slices.Sort(backups)
-		slices.Reverse(backups)
-		toDelete := backups[5:]
-
-		for _, name := range toDelete {
-			if err := os.Remove(filepath.Join(dir, name)); err != nil {
-				errs = append(errs, err)
-			}
+	for _, n := range copies[:len(copies)-keepHistory] {
+		if err := os.Remove(filepath.Join(dir, n)); err != nil {
+			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)
@@ -166,44 +166,50 @@ var ErrChangedOnDisk = errors.New("config changed on disk since it was loaded")
 
 // Save writes c to disk like Overwrite, unless the file was modified since it
 // was loaded, in which case nothing is written and ErrChangedOnDisk is returned.
-func Save(c *Config) error {
+func Save(c *Config, historyDir string) error {
 	if current, err := os.ReadFile(c.Path); err == nil && !bytes.Equal(current, c.Original) {
 		return ErrChangedOnDisk
 	}
-	return Overwrite(c)
+	return Overwrite(c, historyDir)
 }
 
-// Overwrite serialises c to disk, creates backups, rotates old backup copies, and clears Modified.
-// Once the file is written the save has happened: a pruning failure after that
-// comes back wrapped in ErrPruneFailed with Modified and Original already updated.
-func Overwrite(c *Config) error {
+// Overwrite writes c to disk and clears Modified. The previous contents go to
+// <file>.bak next to it and to a history copy in historyDir, of which the
+// newest five are kept. Once the file is written the save has happened: a
+// pruning failure after that comes back wrapped in ErrPruneFailed with
+// Modified and Original already updated.
+func Overwrite(c *Config, historyDir string) error {
 	data := Serialize(c)
-	if err := saveFile(c.Path, data); err != nil {
+	if err := saveFile(c.Path, data, historyDir, true); err != nil {
 		return err
 	}
 	c.Modified = false
 	c.Original = data
 
-	if err := pruneHistory(); err != nil {
+	if err := pruneHistory(historyDir, filepath.Base(c.Path)); err != nil {
 		return fmt.Errorf("%w: %w", ErrPruneFailed, err)
 	}
 	return nil
 }
 
-// saveFile backs up the current contents of path and atomically replaces them
-// with data.
-func saveFile(path string, data []byte) error {
-	if err := backup(path); err != nil {
+// saveFile keeps the current contents of path, then atomically replaces them
+// with data. sibling also leaves a <file>.bak next to it; an included file
+// gets none, because a glob like "Include config.d/*" would read it as config.
+func saveFile(path string, data []byte, historyDir string, sibling bool) error {
+	if historyDir == "" {
+		return ErrNoHistoryDir
+	}
+	if err := writeHistory(path, historyDir); err != nil {
 		return err
+	}
+	if sibling {
+		if old, err := os.ReadFile(path); err == nil {
+			if err := fsutil.WriteAtomic(path+".bak", old, 0600); err != nil {
+				return err
+			}
+		} else if !os.IsNotExist(err) {
+			return err
+		}
 	}
 	return fsutil.WriteAtomic(path, data, 0600)
-}
-
-// pruneHistory keeps only the newest config history copies.
-func pruneHistory() error {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return err
-	}
-	return rotateBackup(filepath.Join(home, ".keyward", "backups", "config"))
 }

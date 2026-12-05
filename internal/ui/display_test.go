@@ -26,7 +26,7 @@ func TestConfig_StripControlCharsFromParams(t *testing.T) {
 	c := config.ParseBytes("/ssh/config", []byte(
 		"Host a\n    User "+hostileText+"\n    Bad"+hostileText+" value\n"))
 
-	m := newConfigModel(&c, "/ssh")
+	m := newConfigModel(&c, "/ssh", t.TempDir())
 	m.width, m.height = 160, 20
 	assertNoControlBytes(t, "hosts pane focused", m.view())
 
