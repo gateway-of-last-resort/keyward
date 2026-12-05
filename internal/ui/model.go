@@ -289,32 +289,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
-		m = m.propagateSize()
-		return m, nil
+		return m.propagateSize(), nil
 
 	case tea.KeyMsg:
-		switch msg.String() {
-		case "ctrl+c":
-			return m, tea.Quit
-		case "q":
-			// quit only from the keys list (and not while typing a query/path)
-			if m.active == ScreenKeys && !m.keyList.searching && !m.keyList.importing {
-				return m, tea.Quit
-			}
-		}
-		// Tab / Shift+Tab cycle tabs globally, but not on auth or detail screens,
-		// not when a config editor input is active (Tab switches key↔value fields there),
-		// and not while typing in the key list (search/import).
-		cfgBusy := m.active == ScreenConfig && m.cfgEditor.isBusy()
-		settingsBusy := m.active == ScreenSettings && m.settingsView.isBusy()
-		keysBusy := m.active == ScreenKeys && (m.keyList.searching || m.keyList.importing)
-		if !cfgBusy && !settingsBusy && !keysBusy && m.active != ScreenDetail && m.active != ScreenSetup && m.active != ScreenUnlock {
-			switch msg.String() {
-			case "tab":
-				return m, m.nextTab()
-			case "shift+tab":
-				return m, m.prevTab()
-			}
+		if next, cmd, ok := m.globalKey(msg); ok {
+			return next, cmd
 		}
 
 	case vaultReadyMsg:
@@ -322,9 +301,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.identity = msg.identity
 		m.store = &s
 		return m, navigate(ScreenKeys)
-
-	case vaultErrMsg:
-		return m.updateActive(msg)
 
 	case navigateMsg:
 		return m.navigate(msg)
@@ -349,230 +325,258 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case agentAddedMsg:
-		// Re-query the agent so the "loaded" status reflects the new key.
 		m, cmd := m.setStatus(statusSuccess, "added to ssh-agent")
 		return m, tea.Batch(cmd, refreshAgentCmd())
 
 	case keyGeneratedMsg:
-		// The form lets the key go to any directory. One outside the SSH dir
-		// would vanish from the list at the next rescan, so say where it went
-		// instead of listing it for now.
-		if filepath.Clean(filepath.Dir(msg.key.PrivateKeyPath)) != filepath.Clean(m.sshDir) {
-			m, cmd := m.setStatus(statusNotice, fmt.Sprintf(
-				"key saved to %s (outside the SSH dir, so not shown in the list)", msg.key.PrivateKeyPath))
-			return m, tea.Batch(cmd, navigate(ScreenKeys))
-		}
-		m.keys = append(m.keys, msg.key)
-		m.report = audit.Run(m.keys, m.cfg, m.sshDir)
-		m.keyList = newKeyListModel(m.keys, m.report.Results, m.sshDir)
-		m, statusCmd := m.setStatus(statusSuccess, "generated "+msg.key.PrivateKeyPath)
-		if m.store != nil && msg.key.Fingerprint != "" {
-			_ = storage.Put(m.store, storage.KeyMetadata{
-				Fingerprint: msg.key.Fingerprint,
-				Tags:        []string{},
-				LinkedHosts: []string{},
-			})
-			return m, tea.Batch(statusCmd, m.saveStore(), navigate(ScreenKeys))
-		}
-		return m, tea.Batch(statusCmd, navigate(ScreenKeys))
+		return m.keyGenerated(msg)
 
 	case keyImportedMsg:
 		m.keys = append(m.keys, msg.key)
-		m.report = audit.Run(m.keys, m.cfg, m.sshDir)
-		m.keyList = newKeyListModel(m.keys, m.report.Results, m.sshDir)
-		// Rebuilding the list drops its width/height; setStatus pushes them back
-		// so the viewport doesn't collapse to a single row.
+		m = m.reaudit()
 		m, cmd := m.setStatus(statusSuccess, "imported "+msg.key.PrivateKeyPath)
-		if m.store != nil && msg.key.Fingerprint != "" {
-			_ = storage.Put(m.store, storage.KeyMetadata{
-				Fingerprint: msg.key.Fingerprint,
-				Tags:        []string{},
-				LinkedHosts: []string{},
-			})
-			return m, tea.Batch(cmd, m.saveStore())
-		}
-		return m, cmd
+		return m, tea.Batch(cmd, m.trackNewKey(msg.key))
 
 	case keyRotatedMsg:
-		for i, k := range m.keys {
-			if k.PrivateKeyPath == msg.oldPath {
-				m.keys[i] = msg.newKey
-				break
-			}
-		}
-		if m.store != nil {
-			if msg.oldFingerprint != "" && !fingerprintInUse(m.keys, msg.oldFingerprint) {
-				_ = storage.Delete(m.store, msg.oldFingerprint)
-			}
-			if msg.newKey.Fingerprint != "" {
-				tags := msg.oldTags
-				if tags == nil {
-					tags = []string{}
-				}
-				_ = storage.Put(m.store, storage.KeyMetadata{
-					Fingerprint:   msg.newKey.Fingerprint,
-					Tags:          tags,
-					Note:          msg.oldNote,
-					LinkedHosts:   []string{},
-					LastRotatedAt: time.Now(),
-				})
-			}
-		}
-		m.report = audit.Run(m.keys, m.cfg, m.sshDir)
-		m.keyList = newKeyListModel(m.keys, m.report.Results, m.sshDir)
-		m, statusCmd := m.setStatus(statusSuccess, "key rotated")
-		rotCmds := []tea.Cmd{statusCmd}
-		if m.store != nil {
-			rotCmds = append(rotCmds, m.saveStore())
-		}
-		for i, k := range m.keys {
-			if k.PrivateKeyPath == msg.newKey.PrivateKeyPath {
-				rotCmds = append(rotCmds, navigateDetail(i))
-				return m, tea.Batch(rotCmds...)
-			}
-		}
-		rotCmds = append(rotCmds, navigate(ScreenKeys))
-		return m, tea.Batch(rotCmds...)
+		return m.keyRotated(msg)
 
 	case keyMetaUpdatedMsg:
-		fp := msg.key.Fingerprint
-		if m.store != nil && fp != "" {
-			if _, err := storage.Get(*m.store, fp); err == nil {
-				_ = storage.Update(m.store, fp, func(meta *storage.KeyMetadata) {
-					meta.Tags = msg.tags
-					meta.Note = msg.note
-				})
-			} else {
-				_ = storage.Put(m.store, storage.KeyMetadata{
-					Fingerprint: fp,
-					Tags:        msg.tags,
-					Note:        msg.note,
-					LinkedHosts: []string{},
-				})
-			}
-			// refresh detail with updated metadata; match on identity, since keys
-			// without a usable private path would all compare equal on that field
-			for _, k := range m.keys {
-				if k.IdentityPath() == msg.key.IdentityPath() {
-					m.keyDetail = newKeyDetailModel(k, m.report.Results, m.store, m.agentLoaded[k.Fingerprint])
-					break
-				}
-			}
-			m = m.propagateSize()
-			return m, m.saveStore()
-		}
-		return m, nil
+		return m.keyMetaUpdated(msg)
 
 	case keyDeletedMsg:
-		for i, k := range m.keys {
-			if k.IdentityPath() == msg.path {
-				m.keys = append(m.keys[:i], m.keys[i+1:]...)
-				if m.store != nil && k.Fingerprint != "" && !fingerprintInUse(m.keys, k.Fingerprint) {
-					_ = storage.Delete(m.store, k.Fingerprint)
-				}
-				break
-			}
-		}
-		m.report = audit.Run(m.keys, m.cfg, m.sshDir)
-		m.keyList = newKeyListModel(m.keys, m.report.Results, m.sshDir)
-		m, statusCmd := m.setStatus(statusSuccess, "key deleted")
-		delCmds := []tea.Cmd{statusCmd}
-		if m.store != nil {
-			delCmds = append(delCmds, m.saveStore())
-		}
-		delCmds = append(delCmds, navigate(ScreenKeys))
-		return m, tea.Batch(delCmds...)
+		return m.keyDeleted(msg)
 
 	case configCreatedMsg:
 		m.cfg = msg.cfg
 		return m, nil
 
 	case settingsSSHDirChangedMsg:
-		// Don't commit the new dir or persist prefs yet. Wait for a
-		// successful scan so a bad path can't blank the key list.
+		// The new dir is committed and persisted only after a successful scan,
+		// so a bad path cannot blank the key list.
 		return m, m.reloadKeysFrom(msg.sshDir)
 
 	case keysReloadedMsg:
-		if msg.err != nil {
-			// Scan failed: keep current keys/config/report and surface the
-			// error instead of wiping the list; the bad dir is not persisted.
-			return m.setStatus(statusError, fmt.Sprintf("cannot use %s: %v", msg.sshDir, msg.err))
-		}
-		m = m.clearError()
-		sameDir := msg.sshDir == m.sshDir
-		m.sshDir = msg.sshDir
-		m.settingsView.sshDir = msg.sshDir
-		m.keys = msg.keys
-		m.report = msg.report
-		m.cfg = msg.cfg // nil if no config found at new SSH dir
-		if sameDir {
-			// A rescan after a config save: keep the editor's cursor and its
-			// "saved" message instead of rebuilding it, which wiped both.
-			m.cfgEditor = m.cfgEditor.withConfig(m.cfg)
-		} else {
-			m.cfgEditor = newConfigModel(m.cfg, m.sshDir, storage.ConfigHistoryDir(m.vaultDir))
-		}
-		m.keyList = newKeyListModel(m.keys, m.report.Results, m.sshDir)
-		// Rebuilding those two screens drops their width/height; push the sizes
-		// back before returning. Without this the panes render with height 0:
-		// their row windows clamp to a single line, until the next navigation
-		// happens to call propagateSize again.
-		m = m.propagateSize()
-		// Persist the SSH dir only after a successful scan.
-		return m, m.savePrefs()
+		return m.keysReloaded(msg)
 
 	case khForgotMsg:
-		// Re-read known_hosts and rebuild the screen so the removed entry is
-		// gone; keep the cursor in range and restore sizing.
-		cursor, offset := m.knownHosts.cursor, m.knownHosts.offset
-		path := m.knownHosts.path
-		entries, err := knownhosts.Parse(path)
-		if err != nil {
-			return m.setStatus(statusError, err.Error())
-		}
-		m.knownHosts = newKnownHostsModel(entries, m.sshDir, path)
-		if cursor >= len(entries) {
-			cursor = len(entries) - 1
-		}
-		if cursor < 0 {
-			cursor = 0
-		}
-		m.knownHosts.cursor, m.knownHosts.offset = cursor, offset
-		m = m.propagateSize().syncScroll()
-		if msg.err != nil {
-			return m.setStatus(statusError, fmt.Sprintf("%s not forgotten: %v; the list was reloaded", msg.host, msg.err))
-		}
-		return m.setStatus(statusSuccess, "forgot "+msg.host)
+		return m.khForgot(msg)
 
 	case backupResultMsg:
-		m.backupView, _ = m.backupView.update(msg)
-		if msg.err != nil {
-			return m.setStatus(statusError, msg.err.Error())
-		}
-		m, statusCmd := m.setStatus(statusSuccess, msg.msg)
-		if msg.restored {
-			// Restore overwrote metadata.age on disk. Reload the in-memory store
-			// from it, otherwise the restored tags/notes stay invisible until a
-			// restart and the next metadata Save clobbers the just-restored file
-			// with the stale store.
-			if m.identity != nil {
-				s, err := storage.Load(m.vaultDir, m.identity)
-				if err != nil {
-					// Without the store nothing is saved, so the stale copy in
-					// memory cannot overwrite the file that was just restored.
-					m.store = nil
-					m, statusCmd = m.setStatus(statusError,
-						"restored, but the metadata could not be reloaded (restart keyward): "+err.Error())
-				} else {
-					m.store = &s
-				}
-			}
-			return m, tea.Batch(statusCmd, m.reloadKeys())
-		}
-		return m, statusCmd
+		return m.backupResult(msg)
 	}
 
 	return m.updateActive(msg)
+}
+
+// globalKey handles the keys that work on every screen: ctrl+c, and tab and
+// shift+tab wherever they are not part of the screen's own input. ok is false
+// when the key belongs to the active screen.
+func (m Model) globalKey(msg tea.KeyMsg) (Model, tea.Cmd, bool) {
+	if msg.String() == "ctrl+c" {
+		return m, tea.Quit, true
+	}
+	switch m.active {
+	case ScreenDetail, ScreenSetup, ScreenUnlock:
+		return m, nil, false
+	case ScreenConfig:
+		if m.cfgEditor.isBusy() {
+			return m, nil, false
+		}
+	case ScreenSettings:
+		if m.settingsView.isBusy() {
+			return m, nil, false
+		}
+	case ScreenKeys:
+		if m.keyList.searching || m.keyList.importing {
+			return m, nil, false
+		}
+	}
+	switch msg.String() {
+	case "tab":
+		return m, m.nextTab(), true
+	case "shift+tab":
+		return m, m.prevTab(), true
+	}
+	return m, nil, false
+}
+
+// reaudit re-runs the audit over m.keys and rebuilds the key list from it. The
+// rebuilt list has no size until the next propagateSize, which setStatus does.
+func (m Model) reaudit() Model {
+	m.report = audit.Run(m.keys, m.cfg, m.sshDir)
+	m.keyList = newKeyListModel(m.keys, m.report.Results, m.sshDir)
+	return m
+}
+
+// trackNewKey gives a key that just appeared an empty metadata entry and
+// returns the command that saves it, or nil when there is nothing to save.
+func (m Model) trackNewKey(k keys.Key) tea.Cmd {
+	if m.store == nil || k.Fingerprint == "" {
+		return nil
+	}
+	_ = storage.Put(m.store, storage.KeyMetadata{Fingerprint: k.Fingerprint})
+	return m.saveStore()
+}
+
+func (m Model) keyGenerated(msg keyGeneratedMsg) (Model, tea.Cmd) {
+	// The form lets the key go to any directory. One outside the SSH dir
+	// would vanish from the list at the next rescan, so say where it went
+	// instead of listing it for now.
+	if filepath.Clean(filepath.Dir(msg.key.PrivateKeyPath)) != filepath.Clean(m.sshDir) {
+		m, cmd := m.setStatus(statusNotice, fmt.Sprintf(
+			"key saved to %s (outside the SSH dir, so not shown in the list)", msg.key.PrivateKeyPath))
+		return m, tea.Batch(cmd, navigate(ScreenKeys))
+	}
+	m.keys = append(m.keys, msg.key)
+	m = m.reaudit()
+	m, cmd := m.setStatus(statusSuccess, "generated "+msg.key.PrivateKeyPath)
+	return m, tea.Batch(cmd, m.trackNewKey(msg.key), navigate(ScreenKeys))
+}
+
+func (m Model) keyRotated(msg keyRotatedMsg) (Model, tea.Cmd) {
+	for i, k := range m.keys {
+		if k.PrivateKeyPath == msg.oldPath {
+			m.keys[i] = msg.newKey
+			break
+		}
+	}
+	if m.store != nil {
+		if msg.oldFingerprint != "" && !fingerprintInUse(m.keys, msg.oldFingerprint) {
+			_ = storage.Delete(m.store, msg.oldFingerprint)
+		}
+		if msg.newKey.Fingerprint != "" {
+			_ = storage.Put(m.store, storage.KeyMetadata{
+				Fingerprint:   msg.newKey.Fingerprint,
+				Tags:          msg.oldTags,
+				Note:          msg.oldNote,
+				LastRotatedAt: time.Now(),
+			})
+		}
+	}
+	m = m.reaudit()
+	m, cmd := m.setStatus(statusSuccess, "key rotated")
+	next := navigate(ScreenKeys)
+	for i, k := range m.keys {
+		if k.PrivateKeyPath == msg.newKey.PrivateKeyPath {
+			next = navigateDetail(i)
+			break
+		}
+	}
+	return m, tea.Batch(cmd, m.saveStore(), next)
+}
+
+func (m Model) keyMetaUpdated(msg keyMetaUpdatedMsg) (Model, tea.Cmd) {
+	fp := msg.key.Fingerprint
+	if m.store == nil || fp == "" {
+		return m, nil
+	}
+	if _, err := storage.Get(*m.store, fp); err == nil {
+		_ = storage.Update(m.store, fp, func(meta *storage.KeyMetadata) {
+			meta.Tags = msg.tags
+			meta.Note = msg.note
+		})
+	} else {
+		_ = storage.Put(m.store, storage.KeyMetadata{Fingerprint: fp, Tags: msg.tags, Note: msg.note})
+	}
+	// Match on identity: keys without a usable private path would all compare
+	// equal on that field.
+	for _, k := range m.keys {
+		if k.IdentityPath() == msg.key.IdentityPath() {
+			m.keyDetail = newKeyDetailModel(k, m.report.Results, m.store, m.agentLoaded[k.Fingerprint])
+			break
+		}
+	}
+	return m.propagateSize(), m.saveStore()
+}
+
+func (m Model) keyDeleted(msg keyDeletedMsg) (Model, tea.Cmd) {
+	for i, k := range m.keys {
+		if k.IdentityPath() == msg.path {
+			m.keys = append(m.keys[:i], m.keys[i+1:]...)
+			if m.store != nil && k.Fingerprint != "" && !fingerprintInUse(m.keys, k.Fingerprint) {
+				_ = storage.Delete(m.store, k.Fingerprint)
+			}
+			break
+		}
+	}
+	m = m.reaudit()
+	m, cmd := m.setStatus(statusSuccess, "key deleted")
+	return m, tea.Batch(cmd, m.saveStore(), navigate(ScreenKeys))
+}
+
+func (m Model) keysReloaded(msg keysReloadedMsg) (Model, tea.Cmd) {
+	if msg.err != nil {
+		// Keep the current keys, config and report rather than wiping the list;
+		// the bad dir is not persisted.
+		return m.setStatus(statusError, fmt.Sprintf("cannot use %s: %v", msg.sshDir, msg.err))
+	}
+	m = m.clearError()
+	sameDir := msg.sshDir == m.sshDir
+	m.sshDir = msg.sshDir
+	m.settingsView.sshDir = msg.sshDir
+	m.keys = msg.keys
+	m.report = msg.report
+	m.cfg = msg.cfg // nil if no config found at new SSH dir
+	if sameDir {
+		// A rescan after a config save: keep the editor's cursor and its
+		// "saved" message instead of rebuilding it, which wiped both.
+		m.cfgEditor = m.cfgEditor.withConfig(m.cfg)
+	} else {
+		m.cfgEditor = newConfigModel(m.cfg, m.sshDir, storage.ConfigHistoryDir(m.vaultDir))
+	}
+	m.keyList = newKeyListModel(m.keys, m.report.Results, m.sshDir)
+	// The rebuilt screens have height 0 until propagateSize; their row windows
+	// would clamp to a single line until the next navigation.
+	return m.propagateSize(), m.savePrefs()
+}
+
+func (m Model) khForgot(msg khForgotMsg) (Model, tea.Cmd) {
+	cursor, offset := m.knownHosts.cursor, m.knownHosts.offset
+	path := m.knownHosts.path
+	entries, err := knownhosts.Parse(path)
+	if err != nil {
+		return m.setStatus(statusError, err.Error())
+	}
+	m.knownHosts = newKnownHostsModel(entries, m.sshDir, path)
+	if cursor >= len(entries) {
+		cursor = len(entries) - 1
+	}
+	if cursor < 0 {
+		cursor = 0
+	}
+	m.knownHosts.cursor, m.knownHosts.offset = cursor, offset
+	m = m.propagateSize().syncScroll()
+	if msg.err != nil {
+		return m.setStatus(statusError, fmt.Sprintf("%s not forgotten: %v; the list was reloaded", msg.host, msg.err))
+	}
+	return m.setStatus(statusSuccess, "forgot "+msg.host)
+}
+
+func (m Model) backupResult(msg backupResultMsg) (Model, tea.Cmd) {
+	m.backupView, _ = m.backupView.update(msg)
+	if msg.err != nil {
+		return m.setStatus(statusError, msg.err.Error())
+	}
+	m, cmd := m.setStatus(statusSuccess, msg.msg)
+	if !msg.restored {
+		return m, cmd
+	}
+	// Restore overwrote metadata.age on disk. Without a reload the restored
+	// tags and notes stay invisible and the next Save writes the stale store
+	// over them.
+	if m.identity != nil {
+		s, err := storage.Load(m.vaultDir, m.identity)
+		if err != nil {
+			// With no store nothing is saved, so the stale copy cannot
+			// overwrite the restored file.
+			m.store = nil
+			m, cmd = m.setStatus(statusError,
+				"restored, but the metadata could not be reloaded (restart keyward): "+err.Error())
+		} else {
+			m.store = &s
+		}
+	}
+	return m, tea.Batch(cmd, m.reloadKeys())
 }
 
 var frameStyle = lipgloss.NewStyle().
