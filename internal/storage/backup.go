@@ -72,8 +72,8 @@ func CreateBackup(sshDir, vaultDir string, identity age.Identity) (BackupResult,
 			}
 			return nil
 		case d.Type()&fs.ModeSymlink != 0:
-			// A link to a file is archived by content, as before; a link to a
-			// directory is not followed, so a loop can't recurse forever.
+			// A link to a file is archived by content; a link to a directory is
+			// not followed, so a loop can't recurse forever.
 			if fi, err := os.Stat(path); err != nil || !fi.Mode().IsRegular() {
 				skipped = append(skipped, tarName)
 				return nil

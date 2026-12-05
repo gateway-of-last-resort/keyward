@@ -173,7 +173,7 @@ func validateParamKey(key string) error {
 }
 
 // isBusy returns true when a text input inside the config editor has focus.
-// The root model uses this to suppress global key bindings (q, tab) during editing.
+// The root model uses this to keep tab for the input while editing.
 func (m configModel) isBusy() bool {
 	return m.editing || m.addingBlock || m.renamingBlock || m.addingParam || m.filtering
 }
@@ -777,7 +777,7 @@ func (m configModel) createConfig() (configModel, tea.Cmd) {
 
 // configCreatedMsg hands a config created from the editor to the root model.
 // The editor is rebuilt from the root's cfg on every visit, so without it the
-// new config and any unsaved edits vanished on the next tab switch.
+// new config and any unsaved edits would be lost on the next tab switch.
 type configCreatedMsg struct{ cfg *config.Config }
 
 // blockRows is the number of host rows that fit in the left pane, less one
@@ -1028,7 +1028,7 @@ func (m configModel) blockNameWidth() int {
 	return w
 }
 
-// blockEditWidth is the rename/add input window: the "> " prompt takes its
+// blockEditWidth is the rename/add input window: the accent bar takes its
 // 2 columns out of the name window, so the row ends where a static row does.
 func (m configModel) blockEditWidth() int {
 	return m.blockNameWidth() - 2
@@ -1188,8 +1188,7 @@ func (m configModel) renderParams(width int) string {
 			)
 		case t.Type == config.COMMENT && focused && isCursor && !m.addingParam:
 			// A comment row holds the cursor like any other ('t' toggles it back
-			// into a live param), so it needs the same bar + fill. Without this the
-			// cursor disappeared whenever it stepped onto a commented-out line.
+			// into a live param), so it needs the same bar + fill.
 			row = selAccentStyle.Render("▎") + activeParamStyle.Width(width-1).Render(fitRight(safeDisplay(t.Raw), width-1))
 		case t.Type == config.COMMENT:
 			row = fmt.Sprintf(" %s", commentedStyle.Render(fitRight(safeDisplay(t.Raw), width-1)))

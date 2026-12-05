@@ -18,9 +18,7 @@ import (
 // re-rendered because they were edited or newly added.
 //
 // Unchanged lines keep their own bytes (their '\r' lives inside Raw), so this
-// only decides what a rewritten line looks like. Without it, editing a single
-// parameter in a CRLF file wrote that one line with a bare '\n' and left the
-// file mixed, which was reported on Windows 26.07.
+// only decides what a rewritten line looks like.
 func dominantEOL(original []byte) string {
 	crlf := bytes.Count(original, []byte("\r\n"))
 	lf := bytes.Count(original, []byte("\n")) - crlf
