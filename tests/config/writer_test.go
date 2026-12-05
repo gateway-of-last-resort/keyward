@@ -2,6 +2,7 @@ package config_test
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -40,7 +41,7 @@ func TestSave_WritesThroughSymlink(t *testing.T) {
 	}
 	setParam(&c.Blocks[0], "User", "new")
 	c.Modified = true
-	if err := config.Save(&c); err != nil {
+	if err := config.Save(&c, filepath.Join(home, ".keyward", "backups", "config")); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
 
@@ -138,7 +139,7 @@ func TestSave_SameSecondKeepsHistory(t *testing.T) {
 	for _, v := range []string{"v2", "v3"} {
 		setParam(&c.Blocks[0], "User", v)
 		c.Modified = true
-		if err := config.Save(&c); err != nil {
+		if err := config.Save(&c, filepath.Join(home, ".keyward", "backups", "config")); err != nil {
 			t.Fatalf("Save %s: %v", v, err)
 		}
 	}
@@ -184,7 +185,7 @@ func TestSave_RefusesFileChangedOnDisk(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := config.Save(&c); !errors.Is(err, config.ErrChangedOnDisk) {
+	if err := config.Save(&c, filepath.Join(home, ".keyward", "backups", "config")); !errors.Is(err, config.ErrChangedOnDisk) {
 		t.Fatalf("Save err = %v, want ErrChangedOnDisk", err)
 	}
 	if got, _ := os.ReadFile(path); string(got) != external {
@@ -194,13 +195,80 @@ func TestSave_RefusesFileChangedOnDisk(t *testing.T) {
 		t.Error("Modified was cleared by a refused save")
 	}
 
-	if err := config.Overwrite(&c); err != nil {
+	if err := config.Overwrite(&c, filepath.Join(home, ".keyward", "backups", "config")); err != nil {
 		t.Fatalf("Overwrite: %v", err)
 	}
 	if got, _ := os.ReadFile(path); string(got) != "Host a\n    User mine\n" {
 		t.Fatalf("after Overwrite: %q", got)
 	}
-	if err := config.Save(&c); err != nil {
+	if err := config.Save(&c, filepath.Join(home, ".keyward", "backups", "config")); err != nil {
 		t.Fatalf("Save after Overwrite: %v", err)
+	}
+}
+
+// History copies are named after the file they keep and pruned per file, so a
+// second config file (an included one, later) cannot push out the copies of the
+// first. The directory is the caller's: nothing is written under $HOME.
+func TestSave_HistoryPerFile(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	sshDir, histDir := t.TempDir(), t.TempDir()
+
+	// Copies of a file named config_work must not be counted as copies of config.
+	for _, day := range []string{"01", "02", "03", "04", "05", "06"} {
+		name := "config_work_2020-01-" + day + "_00-00-00.bak"
+		if err := os.WriteFile(filepath.Join(histDir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	path := filepath.Join(sshDir, "config")
+	if err := os.WriteFile(path, []byte("Host a\n    User v0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := config.ParseFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 7; i++ {
+		setParam(&c.Blocks[0], "User", fmt.Sprintf("v%d", i))
+		c.Modified = true
+		if err := config.Save(&c, histDir); err != nil {
+			t.Fatalf("save %d: %v", i, err)
+		}
+	}
+
+	own, _ := filepath.Glob(filepath.Join(histDir, "config_2*.bak"))
+	other, _ := filepath.Glob(filepath.Join(histDir, "config_work_*.bak"))
+	if len(own) != 5 {
+		t.Errorf("history copies of config = %d, want 5", len(own))
+	}
+	if len(other) != 6 {
+		t.Errorf("copies of config_work = %d, want all 6 kept", len(other))
+	}
+	if got, _ := os.ReadFile(path + ".bak"); !strings.Contains(string(got), "User v6") {
+		t.Errorf("config.bak = %q, want the version before the last save", got)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".keyward")); !os.IsNotExist(err) {
+		t.Errorf("save wrote under $HOME/.keyward (stat err %v)", err)
+	}
+}
+
+func TestSave_NeedsHistoryDir(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config")
+	if err := os.WriteFile(path, []byte("Host a\n    User old\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := config.ParseFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setParam(&c.Blocks[0], "User", "new")
+	if err := config.Save(&c, ""); !errors.Is(err, config.ErrNoHistoryDir) {
+		t.Fatalf("Save = %v, want ErrNoHistoryDir", err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "Host a\n    User old\n" {
+		t.Errorf("file written without a history copy: %q", got)
 	}
 }

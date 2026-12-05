@@ -19,7 +19,7 @@ func TestConfig_SaveAsksBeforeOverwritingExternalChange(t *testing.T) {
 		t.Helper()
 		cfg, dir := loadConfig(t)
 		path := filepath.Join(dir, "config")
-		m := newConfigModel(cfg, dir)
+		m := newConfigModel(cfg, dir, t.TempDir())
 		config.AddBlock(cfg, "mine")
 		if err := os.WriteFile(path, []byte("Host edited-elsewhere\n"), 0o600); err != nil {
 			t.Fatal(err)

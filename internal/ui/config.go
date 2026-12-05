@@ -21,6 +21,7 @@ type configModel struct {
 	width, height int
 	cfg           *config.Config
 	sshDir        string
+	historyDir    string // where saves keep history copies of the config
 
 	blockCursor int  // selected block index in cfg.Blocks
 	paramCursor int  // selected token index in visible paramTokens list
@@ -71,7 +72,7 @@ type configModel struct {
 	saved bool
 }
 
-func newConfigModel(cfg *config.Config, sshDir string) configModel {
+func newConfigModel(cfg *config.Config, sshDir, historyDir string) configModel {
 	edit := textinput.New()
 	edit.Prompt = ""
 	edit.CharLimit = 512
@@ -104,6 +105,7 @@ func newConfigModel(cfg *config.Config, sshDir string) configModel {
 	m := configModel{
 		cfg:            cfg,
 		sshDir:         sshDir,
+		historyDir:     historyDir,
 		editInput:      edit,
 		addBlockInput:  addBlock,
 		renameInput:    rename,
@@ -440,7 +442,7 @@ func (m configModel) handle(msg tea.Msg) (configModel, tea.Cmd) {
 					save = config.Overwrite
 					m.confirmOverwrite = false
 				}
-				err := save(m.cfg)
+				err := save(m.cfg, m.historyDir)
 				switch {
 				case errors.Is(err, config.ErrChangedOnDisk):
 					m.confirmOverwrite = true

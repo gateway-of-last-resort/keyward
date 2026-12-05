@@ -510,7 +510,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// "saved" message instead of rebuilding it, which wiped both.
 			m.cfgEditor = m.cfgEditor.withConfig(m.cfg)
 		} else {
-			m.cfgEditor = newConfigModel(m.cfg, m.sshDir)
+			m.cfgEditor = newConfigModel(m.cfg, m.sshDir, storage.ConfigHistoryDir(m.vaultDir))
 		}
 		m.keyList = newKeyListModel(m.keys, m.report.Results, m.sshDir)
 		// Rebuilding those two screens drops their width/height; push the sizes
@@ -627,7 +627,7 @@ func (m Model) navigate(msg navigateMsg) (Model, tea.Cmd) {
 	case ScreenGenerate:
 		m.genForm = newGenerateModel(m.sshDir)
 	case ScreenConfig:
-		m.cfgEditor = newConfigModel(m.cfg, m.sshDir)
+		m.cfgEditor = newConfigModel(m.cfg, m.sshDir, storage.ConfigHistoryDir(m.vaultDir))
 	case ScreenKnownHosts:
 		path := filepath.Join(m.sshDir, "known_hosts")
 		entries, err := knownhosts.Parse(path)

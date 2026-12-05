@@ -24,7 +24,7 @@ func Init(dir string) error {
 	dirs := []string{
 		dir,
 		filepath.Join(dir, backupDir),
-		filepath.Join(dir, backupDir, "config"),
+		ConfigHistoryDir(dir),
 	}
 	for _, d := range dirs {
 		if err := os.MkdirAll(d, 0700); err != nil {

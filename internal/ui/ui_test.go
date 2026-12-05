@@ -809,7 +809,7 @@ func TestKeys_ImportKeepsListSize(t *testing.T) {
 func TestConfig_ReloadKeepsPaneSize(t *testing.T) {
 	cfg := config.ParseBytes("/home/u/.ssh/config", []byte("Host a\n    User a\n\nHost b\n    User b\n"))
 	m := Model{active: ScreenConfig, width: 100, height: 40, cfg: &cfg}
-	m.cfgEditor = newConfigModel(m.cfg, "/home/u/.ssh")
+	m.cfgEditor = newConfigModel(m.cfg, "/home/u/.ssh", t.TempDir())
 	m.keyList = newKeyListModel(nil, nil, "")
 	m = m.propagateSize()
 
@@ -1171,7 +1171,7 @@ func TestConfig_CRLFCommentDoesNotCorruptRender(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	m := newConfigModel(&cfg, dir)
+	m := newConfigModel(&cfg, dir, t.TempDir())
 	m.width, m.height = 100, 30
 
 	out := m.view()
@@ -1205,7 +1205,7 @@ func TestConfig_CRLFCommentDoesNotCorruptRender(t *testing.T) {
 // earlier failure shown there.
 func TestConfig_SaveReportsSuccess(t *testing.T) {
 	cfg, dir := loadConfig(t)
-	m := newConfigModel(cfg, dir)
+	m := newConfigModel(cfg, dir, t.TempDir())
 	m, _ = m.update(k("a")) // add a host so the config is modified
 	m, _ = m.update(k("staging"))
 	m, _ = m.update(k("enter"))
@@ -1224,7 +1224,7 @@ func TestConfig_SaveReportsSuccess(t *testing.T) {
 
 func TestConfig_AddHost(t *testing.T) { // §8.4
 	cfg, dir := loadConfig(t)
-	m := newConfigModel(cfg, dir)
+	m := newConfigModel(cfg, dir, t.TempDir())
 	before := len(cfg.Blocks)
 	m, _ = m.update(k("a")) // add host
 	m, _ = m.update(k("staging"))
@@ -1245,7 +1245,7 @@ func TestConfig_AddHost(t *testing.T) { // §8.4
 // remove the first match.
 func TestConfig_DeleteDuplicatePatternBlock(t *testing.T) {
 	cfg := config.ParseBytes("cfg", []byte("Host *\n    User top\n\nHost *\n    User bottom\n"))
-	m := newConfigModel(&cfg, t.TempDir())
+	m := newConfigModel(&cfg, t.TempDir(), t.TempDir())
 	m, _ = m.update(k("down"))
 	m, _ = m.update(k("d"))
 	m, _ = m.update(k("d"))
@@ -1259,7 +1259,7 @@ func TestConfig_DeleteDuplicatePatternBlock(t *testing.T) {
 
 func TestConfig_AddParam(t *testing.T) { // §8.6
 	cfg, dir := loadConfig(t)
-	m := newConfigModel(cfg, dir)
+	m := newConfigModel(cfg, dir, t.TempDir())
 	m, _ = m.update(k("enter")) // focus right pane (block 0)
 	m, _ = m.update(k("a"))     // add param
 	m, _ = m.update(k("Port"))
@@ -1287,7 +1287,7 @@ func TestConfig_AddParam(t *testing.T) { // §8.6
 // OpenSSH gains keywords faster than the dictionary does.
 func TestConfig_AddParamUnknownKeyword(t *testing.T) { // §8.7
 	cfg, dir := loadConfig(t)
-	m := newConfigModel(cfg, dir)
+	m := newConfigModel(cfg, dir, t.TempDir())
 	m, _ = m.update(k("enter"))
 	m, _ = m.update(k("a"))
 	m, _ = m.update(k("Foobar"))
@@ -1314,7 +1314,7 @@ func TestConfig_AddParamUnknownKeyword(t *testing.T) { // §8.7
 func TestConfig_AddParamRejectsBlockKeywords(t *testing.T) {
 	for _, key := range []string{"Host", "match"} {
 		cfg, dir := loadConfig(t)
-		m := newConfigModel(cfg, dir)
+		m := newConfigModel(cfg, dir, t.TempDir())
 		m, _ = m.update(k("enter")) // open the first block's parameters
 		m, _ = m.update(k("a"))
 		m, _ = m.update(k(key))
@@ -1362,7 +1362,7 @@ func TestConfig_ForwardAgentAccepts(t *testing.T) {
 
 func TestConfig_ToggleComment(t *testing.T) { // §8.11
 	cfg, dir := loadConfig(t)
-	m := newConfigModel(cfg, dir)
+	m := newConfigModel(cfg, dir, t.TempDir())
 	m, _ = m.update(k("enter")) // right pane, block 0 (Host *) has 1 param
 	m, _ = m.update(k("t"))     // toggle comment
 	if !m.cfg.Modified {
@@ -1381,7 +1381,7 @@ func TestConfig_ToggleComment(t *testing.T) { // §8.11
 
 func TestConfig_CreateEmptyWhenMissing(t *testing.T) { // §8.16
 	dir := t.TempDir()
-	m := newConfigModel(nil, dir)
+	m := newConfigModel(nil, dir, t.TempDir())
 	m, _ = m.update(k("n"))
 	if m.cfg == nil {
 		t.Fatal("'n' should create an empty config")
@@ -1494,7 +1494,8 @@ func TestConfig_SaveKeepsStatusAndCursor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := Model{active: ScreenConfig, sshDir: sshDir, cfg: &c, width: 100, height: 30}
+	vaultDir := filepath.Join(home, ".keyward")
+	m := Model{active: ScreenConfig, sshDir: sshDir, vaultDir: vaultDir, cfg: &c, width: 100, height: 30}
 	m, _ = m.navigate(navigateMsg{to: ScreenConfig})
 
 	m.cfgEditor, _ = m.cfgEditor.update(k("down")) // select host b
@@ -1513,6 +1514,9 @@ func TestConfig_SaveKeepsStatusAndCursor(t *testing.T) {
 	}
 	if got := m.cfgEditor.cfg.Blocks[1].Pattern; got != "b2" {
 		t.Errorf("editor shows %q, want the reloaded b2", got)
+	}
+	if history, _ := filepath.Glob(filepath.Join(vaultDir, "backups", "config", "config_*.bak")); len(history) != 1 {
+		t.Errorf("history copies in the vault = %v, want one", history)
 	}
 }
 
@@ -2089,7 +2093,7 @@ func TestFitRight(t *testing.T) {
 // no rendered line may ever exceed the pane width and push the frame out.
 func TestConfig_LongValueNeverOverflows(t *testing.T) {
 	cfg, dir := loadConfig(t)
-	m := newConfigModel(cfg, dir)
+	m := newConfigModel(cfg, dir, t.TempDir())
 	m.width, m.height = 100, 20
 
 	long := strings.Repeat("very-long-proxy-command-", 8) // ~192 chars
