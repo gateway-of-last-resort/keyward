@@ -339,13 +339,6 @@ func checkIdentityFileExists(cfg *config.Config) []AuditResult {
 	return results
 }
 
-// defaultIdentityNames are the files ssh offers without any IdentityFile, so
-// such a key is in use even when no host names it.
-var defaultIdentityNames = map[string]bool{
-	"id_rsa": true, "id_ecdsa": true, "id_ecdsa_sk": true,
-	"id_ed25519": true, "id_ed25519_sk": true,
-}
-
 func newCheckKeyLinkedToHost(allKeys []keys.Key) ConfigCheck {
 	return func(cfg *config.Config) []AuditResult {
 		linkedPaths := make(map[string]bool)
@@ -360,7 +353,7 @@ func newCheckKeyLinkedToHost(allKeys []keys.Key) ConfigCheck {
 		for _, key := range allKeys {
 			if !key.IsPublicOnly {
 				path := key.IdentityPath()
-				if !linkedPaths[path] && !defaultIdentityNames[filepath.Base(path)] {
+				if !linkedPaths[path] && !keys.IsDefaultIdentity(path) {
 					results = append(results, AuditResult{
 						KeyPath:  path,
 						Severity: Info,

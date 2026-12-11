@@ -51,6 +51,18 @@ func (k Key) PrivateFilePath() string {
 	return k.UnparsedPrivatePath
 }
 
+// defaultIdentityNames are the files ssh offers when no IdentityFile applies.
+var defaultIdentityNames = map[string]bool{
+	"id_rsa": true, "id_ecdsa": true, "id_ecdsa_sk": true,
+	"id_ed25519": true, "id_ed25519_sk": true,
+}
+
+// IsDefaultIdentity reports whether ssh offers the key at path to a host
+// that names no IdentityFile.
+func IsDefaultIdentity(path string) bool {
+	return defaultIdentityNames[filepath.Base(path)]
+}
+
 // IdentityPath returns the path that identifies this key: its private file,
 // falling back to the public one. Audit findings and the UI both key off this, so
 // they must resolve a key the same way.

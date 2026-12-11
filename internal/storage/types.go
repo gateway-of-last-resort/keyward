@@ -12,7 +12,8 @@ type KeyMetadata struct {
 	Tags          []string
 	Note          string
 	LastRotatedAt time.Time
-	LinkedHosts   []string
+	// LinkedHosts is part of the on-disk format but keyward never fills it.
+	LinkedHosts []string
 }
 
 // Store is the in-memory representation of the encrypted metadata store.

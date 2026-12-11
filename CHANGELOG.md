@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The audit reports two files holding the same key.** Such copies share one
   set of tags and notes.
 - **The audit reports an ssh-agent socket that group or others can reach.**
+- **The key detail view lists the hosts that use the key,** read from the
+  `IdentityFile` lines in the config, and says when ssh offers the key by its
+  default name.
 - **RSA has its own bit size field** in the generate form. It used to share the
   comment field, so a key could not have both a comment and a chosen size.
 
