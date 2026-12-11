@@ -73,6 +73,22 @@ func (k Key) IdentityPath() string {
 	return k.PublicKeyPath
 }
 
+// unparsedKeyFile reports whether a private file that cannot be read as a key
+// and has no .pub is still listed: it is named like an ssh-keygen key or opens
+// with a PEM private key header. Other files in the SSH dir are not keys.
+func unparsedKeyFile(path string, data []byte) bool {
+	if path == "" {
+		return false
+	}
+	if strings.HasPrefix(filepath.Base(path), "id_") {
+		return true
+	}
+	firstLine, _, _ := bytes.Cut(data, []byte("\n"))
+	// A PGP key block is a private key too, but never one ssh can use.
+	return bytes.HasPrefix(firstLine, []byte("-----BEGIN")) && bytes.Contains(firstLine, []byte("PRIVATE KEY")) &&
+		!bytes.Contains(firstLine, []byte("PGP"))
+}
+
 type keyPairs struct {
 	privatePath string
 	publicPath  string
@@ -125,9 +141,11 @@ func Parse(path string) ([]Key, error) {
 		var temp Key
 		isValid := false
 		var parsedPublicKey ssh.PublicKey
+		var privateData []byte
 
 		if pair.privatePath != "" {
-			privateData, err := os.ReadFile(pair.privatePath)
+			var err error
+			privateData, err = os.ReadFile(pair.privatePath)
 			if err == nil && bytes.HasPrefix(privateData, privateFileHeader) {
 				temp.PrivateKeyPath = pair.privatePath
 
@@ -194,6 +212,10 @@ func Parse(path string) ([]Key, error) {
 
 		}
 
+		if !isValid && pair.publicPath == "" && unparsedKeyFile(pair.privatePath, privateData) {
+			temp = Key{UnparsedPrivatePath: pair.privatePath}
+			isValid = true
+		}
 		if !isValid {
 			continue
 		}
