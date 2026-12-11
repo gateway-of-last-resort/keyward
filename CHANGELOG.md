@@ -67,6 +67,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A damaged private key without a `.pub` shows up in the key list** as not
+  recognized, with an audit warning, when it is named `id_*` or opens with a PEM
+  private key header. It used to be left out, so the file sat in `~/.ssh` unseen.
 - **Every screen fits the terminal.** At 80x24, and with long paths or many
   keys, hosts, findings or backups, the key list, key details, audit, config
   editor, generate form, backups and settings used to draw past the right or
