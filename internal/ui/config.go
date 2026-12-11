@@ -63,6 +63,7 @@ type configModel struct {
 	// the query in effect and stays after enter.
 	filtering   bool
 	filterInput textinput.Model
+	filterOff   int
 	filter      string
 
 	// duplicating is set while the add-host input names a copy of the selected
@@ -100,7 +101,7 @@ func newConfigModel(cfg *config.Config, sshDir, historyDir string) configModel {
 	filter := textinput.New()
 	filter.Prompt = ""
 	filter.Placeholder = "host, HostName or User"
-	filter.CharLimit = 64
+	filter.CharLimit = 128
 
 	m := configModel{
 		cfg:            cfg,
@@ -197,12 +198,9 @@ func (m configModel) hints() string {
 	case m.confirmOverwrite:
 		return "s  overwrite the file  ·  esc  cancel"
 	case m.paneRight:
-		// Omit the "switch screens" hint here: the parameters pane already has
-		// a long bar and the extra text pushes the frame wider than the view.
-		return "↑/↓  navigate  ·  a  add  ·  e  edit  ·  t  toggle  ·  d  delete  ·  esc  back  ·  s  save"
+		return "↑/↓  navigate  ·  a  add  ·  e  edit  ·  t  toggle  ·  d  delete  ·  esc  back  ·  s  save  ·  " + nav
 	default:
-		// Like the parameters pane, no "switch screens" hint: the bar is full.
-		return "↑/↓  navigate  ·  enter  open  ·  /  find  ·  a  add  ·  c  copy  ·  r  rename  ·  d  del  ·  J/K  move  ·  s  save"
+		return "↑/↓  navigate  ·  enter  open  ·  /  find  ·  a  add  ·  c  copy  ·  r  rename  ·  d  del  ·  J/K  move  ·  s  save  ·  " + nav
 	}
 }
 
@@ -295,6 +293,7 @@ func (m configModel) handle(msg tea.Msg) (configModel, tea.Cmd) {
 				m.filterInput.SetValue(m.filter)
 				m.filterInput.CursorEnd()
 				m.filterInput.Focus()
+				m.filterOff = 0
 				m.filtering = true
 			}
 		case "c":
@@ -628,6 +627,7 @@ func (m configModel) updateFilter(msg tea.KeyMsg) (configModel, tea.Cmd) {
 	}
 	var cmd tea.Cmd
 	m.filterInput, cmd = m.filterInput.Update(msg)
+	m.filterOff = fieldOffset(m.filterOff, m.filterInput.Position(), len([]rune(m.filterInput.Value())), m.filterWidth())
 	m.filter = strings.TrimSpace(m.filterInput.Value())
 	m.paramCursor = 0
 	return m.keepCursorVisible(), cmd
@@ -814,10 +814,10 @@ func (m configModel) createConfig() (configModel, tea.Cmd) {
 // new config and any unsaved edits would be lost on the next tab switch.
 type configCreatedMsg struct{ cfg *config.Config }
 
-// blockRows is the number of host rows that fit in the left pane, less one
-// while the add-host input is open.
+// blockRows is the number of host rows that fit under the file header (three
+// rows) and the pane header (two), less one while the add-host input is open.
 func (m configModel) blockRows() int {
-	rows := max(m.height-4, 1)
+	rows := max(m.height-5, 1)
 	if m.addingBlock {
 		rows--
 	}
@@ -830,7 +830,7 @@ func (m configModel) blockRows() int {
 // paramRows is the number of parameter rows that fit in the right pane, less
 // two while the add-parameter inputs are open.
 func (m configModel) paramRows() int {
-	rows := max(m.height-4, 1)
+	rows := max(m.height-5, 1)
 	if m.addingParam {
 		rows -= 2
 	}
@@ -956,8 +956,10 @@ func (m configModel) view() string {
 	if m.cfg.Modified {
 		unsaved = "  " + unsavedStyle.Render("[unsaved]")
 	}
+	tail := unsaved + m.issueSummary()
+	path := fitLeft(safeDisplay(m.cfg.Path), m.width-4-len("SSH Config  ")-lipgloss.Width(tail))
 	sb.WriteString(sectionHeaderStyle.Width(m.width).Render(
-		"SSH Config  "+dimStyle.Render(safeDisplay(m.cfg.Path))+unsaved+m.issueSummary(),
+		"SSH Config  "+dimStyle.Render(path)+tail,
 	) + "\n\n")
 	if note := m.globalNote(); note != "" {
 		sb.WriteString(note + "\n")
@@ -968,8 +970,8 @@ func (m configModel) view() string {
 	leftPane := m.renderBlocks(leftW)
 	rightPane := m.renderParams(rightW)
 
-	leftLines := strings.Split(leftPane, "\n")
-	rightLines := strings.Split(rightPane, "\n")
+	leftLines := strings.Split(strings.TrimSuffix(leftPane, "\n"), "\n")
+	rightLines := strings.Split(strings.TrimSuffix(rightPane, "\n"), "\n")
 	maxLines := len(leftLines)
 	if len(rightLines) > maxLines {
 		maxLines = len(rightLines)
@@ -1158,15 +1160,16 @@ func (m configModel) renderBlocks(width int) string {
 
 // inputLine is the host filter field, or the note about a filter that is in
 // effect. The root model shows it at the bottom, above the key hints.
+func (m configModel) filterWidth() int { return max(m.width-5, 20) }
+
 func (m configModel) inputLine() string {
 	switch {
 	case m.cfg == nil:
 		return ""
 	case m.filtering:
-		m.filterInput.Width = max(m.width-6, 20)
-		return labelStyle.Render("/") + " " + m.filterInput.View()
+		return labelStyle.Render("/") + " " + fieldView(m.filterInput, m.filterOff, m.filterWidth())
 	case m.filter != "":
-		return dimStyle.Render("filter: " + safeDisplay(m.filter) + "   (/ to edit · esc clear)")
+		return filterNote(safeDisplay(m.filter), m.width)
 	}
 	return ""
 }

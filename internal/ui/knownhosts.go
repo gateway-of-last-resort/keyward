@@ -130,9 +130,19 @@ func khHostLabel(e knownhosts.Entry) string {
 // --- known_hosts column widths ---
 
 const (
-	khColHost = 34
-	khColType = 20
+	khColHost    = 34
+	khColHostMin = 16
+	khColType    = 20
+	khColFP      = 50 // "SHA256:" plus 43 base64 characters
 )
+
+// columns splits the window between Host and Fingerprint: the host column
+// gives way first, down to khColHostMin, then the fingerprint is cut.
+func (m knownHostsModel) columns() (host, fp int) {
+	rest := m.width - (2 + 2 + khColType + 2)
+	host = min(max(rest-khColFP, khColHostMin), khColHost)
+	return host, max(rest-host, 8)
+}
 
 var khMarkerStyle = map[string]lipgloss.Style{
 	"revoked":        lipgloss.NewStyle().Foreground(colRed).Bold(true),
@@ -142,7 +152,8 @@ var khMarkerStyle = map[string]lipgloss.Style{
 func (m knownHostsModel) view() string {
 	var sb strings.Builder
 
-	hdr := fmt.Sprintf("  %-*s  %-*s  %s", khColHost, "Host", khColType, "Key Type", "Fingerprint")
+	hostW, _ := m.columns()
+	hdr := fmt.Sprintf("  %-*s  %-*s  %s", hostW, "Host", khColType, "Key Type", "Fingerprint")
 	sb.WriteString(sectionHeaderStyle.PaddingLeft(0).Width(m.width).Render(hdr) + "\n")
 
 	if len(m.entries) == 0 {
@@ -171,16 +182,19 @@ func (m knownHostsModel) view() string {
 }
 
 func (m knownHostsModel) renderRow(e knownhosts.Entry, selected bool) string {
-	host := fitRight(khHostLabel(e), khColHost)
+	hostW, fpW := m.columns()
+	host := fitRight(khHostLabel(e), hostW)
 	keyType := pad(e.KeyType, khColType)
 
 	fp := e.Fingerprint
 	if e.Marker != "" {
-		style := khMarkerStyle[e.Marker]
-		fp = style.Render("@"+e.Marker) + "  " + fp
+		marker := "@" + e.Marker
+		fp = khMarkerStyle[e.Marker].Render(marker) + "  " + fitRight(fp, max(fpW-len(marker)-2, 2))
+	} else {
+		fp = fitRight(fp, fpW)
 	}
 
-	body := fmt.Sprintf("%-*s  %-*s  %s", khColHost, host, khColType, keyType, fp)
+	body := fmt.Sprintf("%-*s  %-*s  %s", hostW, host, khColType, keyType, fp)
 
 	if selected {
 		return selectedRow(body)

@@ -49,6 +49,7 @@ type keyDetailModel struct {
 
 	// ssh-agent
 	inAgent      bool // key is currently loaded in the agent
+	scroll       int  // first body row shown when the body is taller than the screen
 	addingAgent  bool // passphrase prompt for "add to agent" is open
 	agentPass    textinput.Model
 	agentPassErr string
@@ -211,6 +212,10 @@ func (m keyDetailModel) update(msg tea.Msg) (keyDetailModel, tea.Cmd) {
 			} else {
 				return m, navigate(ScreenKeys)
 			}
+		case "up", "k":
+			m.scroll = max(m.scroll-1, 0)
+		case "down", "j":
+			m.scroll = min(m.scroll+1, m.maxScroll())
 		}
 	}
 	return m, nil
@@ -523,8 +528,34 @@ func deleteKeyCmd(k keys.Key) tea.Cmd {
 
 // ── view ──────────────────────────────────────────────────────────────────────
 
+// view shows the part of the body that fits. An open form or prompt sits at
+// the bottom, so it keeps the bottom in view; otherwise the user scrolls.
 func (m keyDetailModel) view() string {
+	lines := m.bodyLines()
+	if m.height < 2 || len(lines) <= m.height {
+		return strings.Join(lines, "\n")
+	}
+	if m.confirmRotate || m.addingAgent || m.editing {
+		return strings.Join(lines[len(lines)-m.height:], "\n")
+	}
+	rows := m.height - 1
+	start := min(m.scroll, len(lines)-rows)
+	hint := dimStyle.Render(fmt.Sprintf("  ↑/↓ scroll  ·  rows %d–%d of %d", start+1, start+rows, len(lines)))
+	return strings.Join(append(slices.Clone(lines[start:start+rows]), hint), "\n")
+}
+
+func (m keyDetailModel) bodyLines() []string {
+	return strings.Split(strings.TrimRight(m.body(), "\n"), "\n")
+}
+
+// maxScroll is the largest useful scroll: the one that shows the last row.
+func (m keyDetailModel) maxScroll() int {
+	return max(len(m.bodyLines())-(m.height-1), 0)
+}
+
+func (m keyDetailModel) body() string {
 	k := m.key
+	valueW := m.width - 1 - 18 - 2 // gutter + detailLabelStyle.Width + separator
 	var sb strings.Builder
 
 	title := sectionHeaderStyle.Width(m.width).Render(
@@ -550,7 +581,7 @@ func (m keyDetailModel) view() string {
 
 	field("Algorithm", k.Algorithm)
 	field("Bit size", fmt.Sprintf("%d", k.BitSize))
-	field("Comment", ifEmpty(safeDisplay(k.Comment), "-"))
+	field("Comment", fitRight(ifEmpty(safeDisplay(k.Comment), "-"), valueW))
 	field("Fingerprint", ifEmpty(k.Fingerprint, "-"))
 	// ModifiedAt is only read off a private file that parsed.
 	modified := "-"
@@ -569,14 +600,15 @@ func (m keyDetailModel) view() string {
 	}
 	switch {
 	case k.PrivateKeyPath != "":
-		field("Private path", safeDisplay(k.PrivateKeyPath))
+		field("Private path", fitLeft(safeDisplay(k.PrivateKeyPath), valueW))
 	case k.UnparsedPrivatePath != "":
-		field("Private path", safeDisplay(k.UnparsedPrivatePath)+"  "+warnMsgStyle.Render("(not recognized)"))
+		const note = "  (not recognized)"
+		field("Private path", fitLeft(safeDisplay(k.UnparsedPrivatePath), valueW-len(note))+warnMsgStyle.Render(note))
 	default:
 		field("Private path", "-")
 	}
 	if k.PublicKeyPath != "" {
-		field("Public path", safeDisplay(k.PublicKeyPath))
+		field("Public path", fitLeft(safeDisplay(k.PublicKeyPath), valueW))
 	}
 	switch {
 	case len(m.hosts) > 0:
@@ -615,7 +647,7 @@ func (m keyDetailModel) view() string {
 			field("Last rotated", m.meta.LastRotatedAt.Format("2006-01-02 15:04:05"))
 		}
 		if len(m.meta.Tags) > 0 {
-			field("Tags", strings.Join(m.meta.Tags, ", "))
+			wrappedField("Tags", strings.Join(m.meta.Tags, ", "))
 		} else {
 			field("Tags", dimStyle.Render("none"))
 		}
@@ -630,9 +662,9 @@ func (m keyDetailModel) view() string {
 		sb.WriteString("\n" + sectionHeaderStyle.Width(m.width).Render("Findings") + "\n")
 		for _, f := range m.findings {
 			s := severityStyle[f.Severity]
-			fmt.Fprintf(&sb, "  %s  %s\n", s.Render(fmt.Sprintf("%-8s", string(f.Severity))), f.Message)
+			fmt.Fprintf(&sb, "  %s  %s\n", s.Render(fmt.Sprintf("%-8s", string(f.Severity))), fitRight(safeDisplay(f.Message), m.width-12))
 			if f.Fix != "" {
-				fmt.Fprintf(&sb, "            %s\n", dimStyle.Render("fix: "+safeDisplay(f.Fix)))
+				fmt.Fprintf(&sb, "            %s\n", dimStyle.Render(fitRight("fix: "+safeDisplay(f.Fix), m.width-12)))
 			}
 		}
 	}
@@ -662,9 +694,9 @@ func (m keyDetailModel) viewRotateForm() string {
 
 	switch {
 	case m.rotEmptyAsked:
-		sb.WriteString("\n" + warnMsgStyle.Render("  ⚠  "+m.rotFormErr))
+		sb.WriteString("\n" + warnMsgStyle.Render(fitRight("  ⚠  "+m.rotFormErr, m.width)))
 	case m.rotFormErr != "":
-		sb.WriteString("\n" + formErrorStyle.Render("  ✗  "+m.rotFormErr))
+		sb.WriteString("\n" + formErrorStyle.Render(fitRight("  ✗  "+m.rotFormErr, m.width)))
 	}
 	return sb.String()
 }

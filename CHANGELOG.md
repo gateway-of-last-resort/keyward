@@ -67,6 +67,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Every screen fits the terminal.** At 80x24, and with long paths or many
+  keys, hosts, findings or backups, the key list, key details, audit, config
+  editor, generate form, backups and settings used to draw past the right or
+  bottom edge. The key list narrows its Name column, long values are shortened
+  with `…`, the backup list scrolls, and key details scroll with `↑`/`↓` when
+  they are taller than the screen.
 - **Deleting or rotating one of two files that hold the same key keeps the
   tags and note of the other.** Metadata is stored per key, and removing either
   copy used to erase it for both.

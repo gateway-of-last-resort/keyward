@@ -305,8 +305,10 @@ func (m generateModel) view() string {
 		sb.WriteString(rowGutter(m.focused == i+1))
 		sb.WriteString(formLabelStyle.Render(inputLabels[i]))
 		sb.WriteString("  ")
-		inp := m.inputs[i].View()
-		sb.WriteString(inp + "\n")
+		// gutter + label + gap, and a column for the cursor.
+		m.inputs[i].Width = max(m.width-2-20-2-1, 10)
+		m.inputs[i].SetCursor(m.inputs[i].Position())
+		sb.WriteString(m.inputs[i].View() + "\n")
 	}
 
 	// ── Allow empty passphrase toggle ─────────────────
@@ -348,13 +350,16 @@ func (m generateModel) view() string {
 		// Each path on its own indented line so a long path doesn't widen the
 		// frame, and the two paths line up under each other.
 		sb.WriteString("\n  " + dimStyle.Render("will create:") + "\n")
-		sb.WriteString("    " + dimStyle.Render(priv) + "\n")
-		sb.WriteString("    " + dimStyle.Render(priv+".pub") + "\n")
+		sb.WriteString("    " + dimStyle.Render(fitLeft(priv, m.width-4)) + "\n")
+		sb.WriteString("    " + dimStyle.Render(fitLeft(priv+".pub", m.width-4)) + "\n")
 	}
 
 	// ── Error ─────────────────────────────────────────
 	if m.formErr != nil {
-		sb.WriteString("\n  " + formErrorStyle.Render("✗  "+m.formErr.Error()) + "\n")
+		sb.WriteString("\n")
+		for _, l := range errorLines(m.formErr, m.width-2, 2) {
+			sb.WriteString("  " + formErrorStyle.Render(l) + "\n")
+		}
 	}
 
 	// ── Submit hint ───────────────────────────────────

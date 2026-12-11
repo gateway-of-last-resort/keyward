@@ -19,7 +19,16 @@ type auditModel struct {
 }
 
 // listRows is the number of finding rows that fit below the summary.
-func (m auditModel) listRows() int { return max(m.height-8, 1) }
+// listRows is the number of findings that fit under the grade block (seven
+// rows) with the selected finding's fix line, less the two-row scroll hint
+// when the findings do not all fit.
+func (m auditModel) listRows() int {
+	rows := m.height - 8
+	if len(m.report.Results) > rows {
+		rows -= 2
+	}
+	return max(rows, 1)
+}
 
 // syncScroll stores the scroll window for the current cursor.
 func (m auditModel) syncScroll() auditModel {
@@ -115,7 +124,7 @@ func (m auditModel) view() string {
 		selected := i == m.cursor
 
 		badge := badgeForSeverity(res.Severity)
-		body := badge + "  " + res.Message
+		body := badge + "  " + fitRight(safeDisplay(res.Message), m.width-2-colStat-2)
 		line := "  " + body
 		if selected {
 			line = selectedRow(body)
@@ -123,7 +132,7 @@ func (m auditModel) view() string {
 		sb.WriteString(line + "\n")
 
 		if selected && res.Fix != "" {
-			sb.WriteString("        " + dimStyle.Render("fix: "+safeDisplay(res.Fix)) + "\n")
+			sb.WriteString("        " + dimStyle.Render(fitRight("fix: "+safeDisplay(res.Fix), m.width-8)) + "\n")
 		}
 	}
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -700,6 +701,7 @@ func (m Model) syncScroll() Model {
 	m.auditView = m.auditView.syncScroll()
 	m.cfgEditor = m.cfgEditor.syncScroll()
 	m.knownHosts = m.knownHosts.syncScroll()
+	m.backupView = m.backupView.syncScroll()
 	return m
 }
 
@@ -748,9 +750,8 @@ func (m Model) innerWidth() int {
 
 func (m Model) propagateSize() Model {
 	w := m.innerWidth()
-	// chrome: border(2) + app line + blank + tab bar + top sep + bottom sep + status hint = 8 lines,
-	// plus the message area while it is shown
-	avail := m.height - 8 - m.messageHeight()
+	// The same rows View leaves for the body.
+	avail := m.height - 3 - lipgloss.Height(m.titleBar()) - lipgloss.Height(m.statusBar()) - m.messageHeight()
 	if avail < 1 {
 		avail = 1
 	}
@@ -860,7 +861,30 @@ func (m Model) statusBar() string {
 	}
 	// One column of gutter so the hints don't touch the frame; cut rather than
 	// let a long hint line push the frame wider than the window.
-	return sep + "\n" + style.Render(fitRight(" "+hints, w))
+	return sep + "\n" + style.Render(fitRight(" "+fitHints(hints, w-1), w))
+}
+
+// fitHints makes a hint line fit w columns. It gives way in steps until the
+// line fits: the "switch screens" hint the tab bar makes obvious, then the wide
+// spacing, then the arrow keys, so the keys only this screen has stay readable.
+func fitHints(h string, w int) string {
+	parts := strings.Split(h, "  ·  ")
+	join := func(sep string) string { return strings.Join(parts, sep) }
+	if lipgloss.Width(h) <= w {
+		return h
+	}
+	parts = slices.DeleteFunc(parts, func(p string) bool { return strings.HasPrefix(p, "tab") })
+	if h = join("  ·  "); lipgloss.Width(h) <= w {
+		return h
+	}
+	for i, p := range parts {
+		parts[i] = strings.Join(strings.Fields(p), " ")
+	}
+	if h = join(" · "); lipgloss.Width(h) <= w {
+		return h
+	}
+	parts = slices.DeleteFunc(parts, func(p string) bool { return strings.HasPrefix(p, "↑/↓") })
+	return join(" · ")
 }
 
 func screenHint(s Screen) string {

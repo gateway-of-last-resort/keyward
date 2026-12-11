@@ -25,6 +25,8 @@ type keyListModel struct {
 	// The inputs behind query and importPath while they are being typed.
 	searchInput textinput.Model
 	importInput textinput.Model
+	searchOff   int
+	importOff   int
 }
 
 type keyListItem struct {
@@ -69,6 +71,12 @@ const (
 	colStat = 12
 )
 
+// nameWidth is the Name column: colName, or what is left of a narrower window
+// after the gutter, the other columns and the gaps between them.
+func (m keyListModel) nameWidth() int {
+	return max(min(colName, m.width-(2+2+colAlgo+2+colBits+2+colStat)), 8)
+}
+
 func (m keyListModel) update(msg tea.Msg) (keyListModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
@@ -103,12 +111,14 @@ func (m keyListModel) updateNav(msg tea.KeyMsg) (keyListModel, tea.Cmd) {
 		m.searchInput.SetValue(m.query)
 		m.searchInput.CursorEnd()
 		m.searchInput.Focus()
+		m.searchOff = 0
 		m.cursor = 0
 	case "i":
 		m.importing = true
 		m.importPath = ""
 		m.importInput.SetValue("")
 		m.importInput.Focus()
+		m.importOff = 0
 	case "q":
 		return m, tea.Quit
 	case "esc":
@@ -136,6 +146,7 @@ func (m keyListModel) updateSearch(msg tea.KeyMsg) (keyListModel, tea.Cmd) {
 	var cmd tea.Cmd
 	m.searchInput.Focus()
 	m.searchInput, cmd = m.searchInput.Update(msg)
+	m.searchOff = fieldOffset(m.searchOff, m.searchInput.Position(), len([]rune(m.searchInput.Value())), m.searchWidth())
 	if q := m.searchInput.Value(); q != m.query {
 		m.query = q
 		m.cursor = 0
@@ -164,6 +175,7 @@ func (m keyListModel) updateImport(msg tea.KeyMsg) (keyListModel, tea.Cmd) {
 	var cmd tea.Cmd
 	m.importInput.Focus()
 	m.importInput, cmd = m.importInput.Update(msg)
+	m.importOff = fieldOffset(m.importOff, m.importInput.Position(), len([]rune(m.importInput.Value())), m.importWidth())
 	m.importPath = m.importInput.Value()
 	return m, cmd
 }
@@ -182,17 +194,27 @@ func (m keyListModel) listRows() int { return max(m.height-3, 1) }
 func (m keyListModel) inputLine() string {
 	switch {
 	case m.importing:
-		// A bounded window, so a long path scrolls instead of widening the frame.
-		m.importInput.Width = max(m.width-58, 20)
-		return labelStyle.Render("import key:") + " " + m.importInput.View() +
+		return labelStyle.Render("import key:") + " " + fieldView(m.importInput, m.importOff, m.importWidth()) +
 			dimStyle.Render("   (path to a private key · enter · esc)")
 	case m.searching:
-		m.searchInput.Width = max(m.width-6, 20)
-		return labelStyle.Render("/") + " " + m.searchInput.View()
+		return labelStyle.Render("/") + " " + fieldView(m.searchInput, m.searchOff, m.searchWidth())
 	case m.query != "":
-		return dimStyle.Render("filter: " + m.query + "   (/ to edit · esc clear)")
+		return filterNote(m.query, m.width)
 	}
 	return ""
+}
+
+// importWidth and searchWidth are the field windows: what the message area
+// leaves after the gutter, the label and, for import, the hint.
+func (m keyListModel) importWidth() int { return max(m.width-57, 20) }
+func (m keyListModel) searchWidth() int { return max(m.width-5, 20) }
+
+// filterNote is the line that shows a filter in effect, with the head of the
+// query cut so the line fits a message area width wide.
+func filterNote(query string, width int) string {
+	const hint = "   (/ to edit · esc clear)"
+	room := width - 1 - len("filter: ") - len([]rune(hint))
+	return dimStyle.Render("filter: " + fitLeft(query, max(room, 8)) + hint)
 }
 
 // syncScroll stores the scroll window for the current cursor.
@@ -220,7 +242,7 @@ func (m keyListModel) view() string {
 
 	// table header
 	hdr := fmt.Sprintf("  %-*s  %-*s  %-*s  %s",
-		colName, "Name",
+		m.nameWidth(), "Name",
 		colAlgo, "Algorithm",
 		colBits, "Bits",
 		"Status",
@@ -254,7 +276,7 @@ func (m keyListModel) view() string {
 func (m keyListModel) renderRow(item visibleItem, selected bool) string {
 	// IdentityPath falls back to the public path so the row is never nameless.
 
-	name := fitLeft(safeDisplay(item.key.IdentityPath()), colName)
+	name := fitLeft(safeDisplay(item.key.IdentityPath()), m.nameWidth())
 	algo := pad(item.key.Algorithm, colAlgo)
 	bits := pad("-", colBits)
 	if item.key.BitSize > 0 {
@@ -274,7 +296,7 @@ func (m keyListModel) renderRow(item visibleItem, selected bool) string {
 	}
 
 	body := fmt.Sprintf("%-*s  %-*s  %-*s  %s",
-		colName, name,
+		m.nameWidth(), name,
 		colAlgo, algo,
 		colBits, bits,
 		statusStr,

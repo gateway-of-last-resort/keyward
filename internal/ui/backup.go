@@ -25,6 +25,7 @@ type backupModel struct {
 
 	backups       []string // list of existing backup files
 	cursor        int      // selected backup index
+	offset        int      // first visible row; see scrollOffset
 	confirmDelete bool
 	restoreTarget string // backup path pending restore confirmation (stepConfirm)
 }
@@ -209,15 +210,36 @@ func (m backupModel) view() string {
 	// Rows pad to the full width so the selection fill spans the line, like the
 	// other lists.
 	rowWidth := max(m.width-2, 1)
-	for i, b := range m.backups {
-		name := fmt.Sprintf("%-*s", rowWidth, safeDisplay(filepath.Base(b)))
+	rows := m.listRows()
+	start := scrollOffset(m.offset, m.cursor, rows, len(m.backups))
+	end := min(start+rows, len(m.backups))
+	for i := start; i < end; i++ {
+		name := fmt.Sprintf("%-*s", rowWidth, fitRight(safeDisplay(filepath.Base(m.backups[i])), rowWidth))
 		if i == m.cursor {
 			sb.WriteString(selectedRow(name) + "\n")
 		} else {
 			sb.WriteString("  " + name + "\n")
 		}
 	}
+	if len(m.backups) > rows {
+		sb.WriteString(dimStyle.Render(fmt.Sprintf("  %d–%d of %d", start+1, end, len(m.backups))) + "\n")
+	}
 	return sb.String()
+}
+
+// listRows is the number of backups that fit under the header and the
+// "Backups" label (four rows), less the scroll hint when they do not all fit.
+func (m backupModel) listRows() int {
+	rows := m.height - 4
+	if len(m.backups) > rows {
+		rows--
+	}
+	return max(rows, 1)
+}
+
+func (m backupModel) syncScroll() backupModel {
+	m.offset = scrollOffset(m.offset, m.cursor, m.listRows(), len(m.backups))
+	return m
 }
 
 // confirmPrompt is the pending delete or restore question, shown in the message
