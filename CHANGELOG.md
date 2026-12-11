@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-12
+
+A config editor that checks the file as you edit and can filter, copy and
+reorder hosts, three new audit checks, and fixes from a code review of 1.1.0.
+The on-disk formats and the command-line interface are unchanged.
+
 ### Added
 
 - **The config editor checks the file as you edit.** A count of errors and
@@ -34,8 +40,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`keyward backup --out` also names the copy it keeps** in
   `~/.keyward/backups`.
-- **A failed restore says why:** the archive is damaged or not a keyward backup,
-  or it was made with another master key.
 - **A wrong passphrase when adding a key to ssh-agent reads `wrong passphrase`,**
   without the library detail that followed it.
 - **Rotating a key with no passphrase asks first.** Leaving both fields empty
@@ -61,7 +65,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   restore. Such a file is now skipped and named in the result, and an archive
   over the limit is not written.
 - **Backup and restore errors say what went wrong** instead of a bare
-  "failed to restore backup file".
+  "failed to restore backup file". An archive that cannot be decrypted is
+  reported as damaged or not a keyward backup, or as made with another master
+  key.
 - **On Windows the audit no longer reports "ssh-agent not running".** The
   OpenSSH agent there listens on a named pipe that Keyward does not use; see
   the Windows notes in SECURITY.md.
@@ -571,7 +577,8 @@ Initial public release.
   key (argon2id → ChaCha20-Poly1305 → age X25519 identity).
 - `--version` and `--help` flags.
 
-[Unreleased]: https://github.com/gateway-of-last-resort/keyward/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/gateway-of-last-resort/keyward/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/gateway-of-last-resort/keyward/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/gateway-of-last-resort/keyward/compare/v1.0.3...v1.1.0
 [1.0.3]: https://github.com/gateway-of-last-resort/keyward/compare/v1.0.2...v1.0.3
 [1.0.2]: https://github.com/gateway-of-last-resort/keyward/compare/v1.0.1...v1.0.2
