@@ -245,8 +245,12 @@ func RestoreBackup(backupPath, sshDir, vaultDir string, identity age.Identity) e
 		return ErrBackupNotFound
 	}
 	plaintext, err := crypto.Decrypt(data, identity)
-	if err != nil {
-		return fmt.Errorf("%w: %w", ErrRestoreFailed, err)
+	var otherKey *age.NoIdentityMatchError
+	switch {
+	case errors.As(err, &otherKey):
+		return fmt.Errorf("%w: %w: the archive was made with another master key", ErrRestoreFailed, crypto.ErrDecryptFailed)
+	case err != nil:
+		return fmt.Errorf("%w: %w: the archive is damaged or not a keyward backup", ErrRestoreFailed, crypto.ErrDecryptFailed)
 	}
 	defer crypto.ZeroBytes(plaintext)
 

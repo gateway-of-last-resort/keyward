@@ -982,4 +982,16 @@ func TestRestoreBackup_ErrorNamesTheCause(t *testing.T) {
 	if !errors.Is(err, crypto.ErrDecryptFailed) {
 		t.Errorf("err = %v, want the decrypt failure wrapped", err)
 	}
+	if !strings.Contains(err.Error(), "another master key") {
+		t.Errorf("err = %v, want it to say the archive belongs to another master key", err)
+	}
+
+	junk := filepath.Join(t.TempDir(), "junk.tar.age")
+	if err := os.WriteFile(junk, []byte("not an archive"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err = storage.RestoreBackup(junk, t.TempDir(), t.TempDir(), id)
+	if !errors.Is(err, storage.ErrRestoreFailed) || !strings.Contains(err.Error(), "damaged or not a keyward backup") {
+		t.Errorf("err = %v, want a damaged-archive error", err)
+	}
 }
