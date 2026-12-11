@@ -89,6 +89,10 @@ func TestBackup_OutCopiesArchive(t *testing.T) {
 	if _, err := os.Stat(out); err != nil {
 		t.Fatalf("--out archive not written: %v", err)
 	}
+	kept := filepath.Join(home, ".keyward", "backups")
+	if !strings.Contains(stdout.String(), out) || !strings.Contains(stdout.String(), "a copy is kept in "+kept) {
+		t.Errorf("stdout = %q, want both the --out path and the copy in %s", stdout.String(), kept)
+	}
 }
 
 // --out over an existing file must leave the archive at 0600, not at the old

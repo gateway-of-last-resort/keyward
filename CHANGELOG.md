@@ -32,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`keyward backup --out` also names the copy it keeps** in
+  `~/.keyward/backups`.
 - **A failed restore says why:** the archive is damaged or not a keyward backup,
   or it was made with another master key.
 - **A wrong passphrase when adding a key to ssh-agent reads `wrong passphrase`,**
