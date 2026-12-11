@@ -32,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A failed restore says why:** the archive is damaged or not a keyward backup,
+  or it was made with another master key.
 - **A wrong passphrase when adding a key to ssh-agent reads `wrong passphrase`,**
   without the library detail that followed it.
 - **Rotating a key with no passphrase asks first.** Leaving both fields empty
