@@ -77,6 +77,9 @@ func cmdBackup(args []string, stdout, stderr io.Writer) int {
 	}
 
 	fmt.Fprintf(stdout, "backup written to %s\n", displaySafe(finalPath))
+	if finalPath != res.Path {
+		fmt.Fprintf(stdout, "a copy is kept in %s\n", displaySafe(res.Path))
+	}
 	if len(res.Skipped) > 0 {
 		fmt.Fprintf(stderr, "note: skipped unreadable or oversized files: %s\n", displaySafe(strings.Join(res.Skipped, ", ")))
 	}
