@@ -78,3 +78,18 @@ func TestLoadedFingerprints_NoAgent(t *testing.T) {
 		t.Fatalf("err = %v, want ErrNoAgent", err)
 	}
 }
+
+func TestAddKey_WrongPassphrase(t *testing.T) {
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, err := ssh.MarshalPrivateKeyWithPassphrase(priv, "enc", []byte("right"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = kagent.AddKey(xagent.NewKeyring(), pem.EncodeToMemory(block), []byte("wrong"), "enc")
+	if !errors.Is(err, kagent.ErrWrongPassphrase) || err.Error() != "wrong passphrase" {
+		t.Fatalf("err = %v, want exactly %q", err, kagent.ErrWrongPassphrase)
+	}
+}
