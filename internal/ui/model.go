@@ -482,11 +482,17 @@ func (m Model) keyMetaUpdated(msg keyMetaUpdatedMsg) (Model, tea.Cmd) {
 	// equal on that field.
 	for _, k := range m.keys {
 		if k.IdentityPath() == msg.key.IdentityPath() {
-			m.keyDetail = newKeyDetailModel(k, m.report.Results, m.store, m.agentLoaded[k.Fingerprint])
+			m.keyDetail = m.detailFor(k)
 			break
 		}
 	}
 	return m.propagateSize(), m.saveStore()
+}
+
+func (m Model) detailFor(k keys.Key) keyDetailModel {
+	d := newKeyDetailModel(k, m.report.Results, m.store, m.agentLoaded[k.Fingerprint])
+	d.hosts = keyHosts(m.cfg, k)
+	return d
 }
 
 func (m Model) keyDeleted(msg keyDeletedMsg) (Model, tea.Cmd) {
@@ -624,7 +630,7 @@ func (m Model) navigate(msg navigateMsg) (Model, tea.Cmd) {
 	switch msg.to {
 	case ScreenDetail:
 		if msg.keyIndex >= 0 && msg.keyIndex < len(m.keys) {
-			m.keyDetail = newKeyDetailModel(m.keys[msg.keyIndex], m.report.Results, m.store, m.agentLoaded[m.keys[msg.keyIndex].Fingerprint])
+			m.keyDetail = m.detailFor(m.keys[msg.keyIndex])
 		}
 	case ScreenAudit:
 		m.auditView = newAuditModel(m.report)

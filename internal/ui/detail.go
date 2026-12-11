@@ -15,6 +15,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/gateway-of-last-resort/keyward/internal/audit"
+	"github.com/gateway-of-last-resort/keyward/internal/config"
 	"github.com/gateway-of-last-resort/keyward/internal/keys"
 	"github.com/gateway-of-last-resort/keyward/internal/storage"
 )
@@ -27,6 +28,7 @@ type keyDetailModel struct {
 	key           keys.Key
 	findings      []audit.AuditResult
 	meta          *storage.KeyMetadata
+	hosts         []string // config blocks whose IdentityFile names the key
 	confirmDelete bool
 
 	// rotation form
@@ -536,6 +538,15 @@ func (m keyDetailModel) view() string {
 			detailValueStyle.Render(val),
 		)
 	}
+	wrappedField := func(lbl, val string) {
+		const labelWidth = 1 + 18 + 2 // gutter + detailLabelStyle.Width + separator
+		const rightMargin = 30
+		lines := wrapText(val, m.width-labelWidth-rightMargin)
+		field(lbl, lines[0])
+		for _, l := range lines[1:] {
+			fmt.Fprintf(&sb, "%s%s\n", strings.Repeat(" ", labelWidth), detailValueStyle.Render(l))
+		}
+	}
 
 	field("Algorithm", k.Algorithm)
 	field("Bit size", fmt.Sprintf("%d", k.BitSize))
@@ -566,6 +577,14 @@ func (m keyDetailModel) view() string {
 	}
 	if k.PublicKeyPath != "" {
 		field("Public path", safeDisplay(k.PublicKeyPath))
+	}
+	switch {
+	case len(m.hosts) > 0:
+		wrappedField("Hosts", safeDisplay(strings.Join(m.hosts, ", ")))
+	case !k.IsPublicOnly && keys.IsDefaultIdentity(k.IdentityPath()):
+		field("Hosts", dimStyle.Render("default key: ssh offers it to hosts without IdentityFile"))
+	default:
+		field("Hosts", dimStyle.Render("none"))
 	}
 
 	if m.confirmRotate {
@@ -601,19 +620,9 @@ func (m keyDetailModel) view() string {
 			field("Tags", dimStyle.Render("none"))
 		}
 		if m.meta.Note != "" {
-			const labelWidth = 1 + 18 + 2 // gutter + detailLabelStyle.Width + separator
-			const rightMargin = 30
-			wrapWidth := m.width - labelWidth - rightMargin
-			lines := wrapText(m.meta.Note, wrapWidth)
-			field("Note", lines[0])
-			for _, l := range lines[1:] {
-				fmt.Fprintf(&sb, "%s%s\n", strings.Repeat(" ", labelWidth), detailValueStyle.Render(l))
-			}
+			wrappedField("Note", m.meta.Note)
 		} else {
 			field("Note", dimStyle.Render("none"))
-		}
-		if len(m.meta.LinkedHosts) > 0 {
-			field("Linked hosts", strings.Join(m.meta.LinkedHosts, ", "))
 		}
 	}
 
@@ -766,4 +775,38 @@ func boolLabel(b bool) string {
 		return "yes"
 	}
 	return "no"
+}
+
+// keyHosts names the config blocks whose IdentityFile points at k, private or
+// public file. The Global block applies to every host.
+func keyHosts(cfg *config.Config, k keys.Key) []string {
+	if cfg == nil {
+		return nil
+	}
+	paths := map[string]bool{}
+	for _, p := range []string{k.PrivateFilePath(), k.PublicKeyPath} {
+		if p != "" {
+			paths[filepath.Clean(p)] = true
+		}
+	}
+	var hosts []string
+	add := func(b *config.Block, name string) {
+		values, _ := config.GetParam(b, "IdentityFile")
+		for _, v := range values {
+			if p, ok := config.ExpandPath(v); ok && paths[filepath.Clean(p)] {
+				hosts = append(hosts, name)
+				return
+			}
+		}
+	}
+	add(&cfg.Global, "all hosts")
+	for i := range cfg.Blocks {
+		b := &cfg.Blocks[i]
+		name := b.Pattern
+		if b.IsMatch {
+			name = "Match " + name
+		}
+		add(b, name)
+	}
+	return hosts
 }
