@@ -121,6 +121,8 @@ single JSON document. Decrypted, the plaintext is:
 }
 ```
 
+`LinkedHosts` is part of the format but keyward does not fill it: the key details
+screen works out the hosts that use a key from the config each time it is shown.
 `SchemaVersion` identifies the metadata schema (see the migration policy below);
 files written before v0.6.0 omit the field and are read as version 0. The store
 is written atomically (temp → fsync → rename → `chmod 0600`), with the previous
@@ -136,13 +138,28 @@ archive contains:
   (stored under their bare names, e.g. `id_ed25519`, `config`);
 - the metadata vault, stored under the reserved prefix `.keyward/metadata.age`.
 
+A backup skips files it cannot read and files over the 64 MiB per-file limit,
+and names them when it is written. Sockets and FIFOs are skipped, a symlink to a
+file is stored by content, and a symlink to a directory is not followed.
+
 Each tar entry records the file's permission bits and modification time. On
-restore, an entry whose name begins with `.keyward/` is written back under the
-vault directory; everything else is written under `~/.ssh`. Restore is defensive:
-paths are contained to their target directory (a `..` traversal entry is skipped),
-restored modes are clamped to at most `0600`, and the whole archive and any single
-entry are size-capped (128 MiB / 64 MiB) so a crafted archive can't exhaust
-memory. The newest 5 backups are kept; older ones are pruned after each write.
+restore, `.keyward/metadata.age` is written back into the vault directory and is
+the only vault file a restore writes; any other `.keyward/` entry is skipped.
+Everything else is written under `~/.ssh`. Restore is defensive:
+
+- paths are contained to their target directory: a `..` traversal entry, and an
+  entry that resolves to the directory itself, are skipped;
+- only regular files are restored; a directory or link entry is skipped;
+- modes are clamped: a private file to at most `0600`, a `.pub` to at most `0644`;
+- the modification time from the archive is kept, so the audit's key-age check
+  still sees the real age;
+- a target that is a symlink (dotfile managers link `~/.ssh/config`) is written
+  through, so the link survives; a dangling link is replaced by the file;
+- an existing file is moved aside first and put back if the restore fails;
+- the whole archive and any single entry are size-capped (128 MiB / 64 MiB) so
+  a crafted archive can't exhaust memory.
+
+The newest 5 backups are kept; older ones are pruned after each write.
 
 ## Format stability and migration policy
 
@@ -164,9 +181,11 @@ guarantees:
 
 ## Local file-handling guarantees
 
-- **Atomic writes.** All writes go to a temporary file, are `fsync`ed/renamed
-  into place, then `chmod`ed to `0600`, so a crash can't leave a half-written or
-  world-readable key file.
+- **Atomic writes.** Every write goes to a temporary file in the same
+  directory, which is `fsync`ed, given its final mode (`0600` for private files)
+  and renamed into place; the directory is `fsync`ed too (not on Windows). A
+  crash can't leave a half-written or world-readable key file. A path that is a
+  symlink is written through to its target, so the link survives.
 - **Rollback on destructive ops.** Password changes and restores first create a
   `.bak` copy and roll it back via rename if the operation fails. Key rotation
   leaves `.bak` copies of the previous key pair.
@@ -176,8 +195,12 @@ guarantees:
   zeroed — it lingers on the heap until garbage collection. Exploiting this needs
   a separate memory-disclosure primitive (core dump, swap, `/proc`); the `[]byte`
   buffers around it are still wiped.
-- **Backup retention.** Config backups are capped (last 5 kept) to limit how
-  many copies of your SSH config linger on disk.
+- **Config history.** Before each save of an SSH config file, its previous
+  contents are copied to `~/.keyward/backups/config/<file>_<time>.bak`; the
+  newest 5 copies of each file are kept, to limit how many copies of your SSH
+  config linger on disk. The main config also gets a `config.bak` next to it.
+  A save is refused while the file on disk differs from what was loaded,
+  unless you confirm writing over it.
 
 ## Platform notes (Windows)
 
