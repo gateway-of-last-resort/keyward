@@ -223,3 +223,20 @@ func TestDisplaySafe(t *testing.T) {
 		}
 	}
 }
+
+func TestWriteKeysText_AlignsColumns(t *testing.T) {
+	var out bytes.Buffer
+	writeKeysText(&out, []keyInfo{
+		{Path: "/h/.ssh/id_ecdsa", Algorithm: "ecdsa-sha2-nistp256", BitSize: 256, Comment: "a"},
+		{Path: "/h/.ssh/a_much_longer_key_name_than_the_other", Algorithm: "ssh-ed25519", BitSize: 256, Comment: "b"},
+	})
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("got %d lines, want 2:\n%s", len(lines), out.String())
+	}
+	for _, col := range []string{" 256  ", "no-pass"} {
+		if a, b := strings.Index(lines[0], col), strings.Index(lines[1], col); a != b || a < 0 {
+			t.Errorf("column %q starts at %d and %d, want the same offset:\n%s", col, a, b, out.String())
+		}
+	}
+}

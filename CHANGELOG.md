@@ -71,6 +71,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`keyward list` keeps its columns aligned** with long paths and algorithm
+  names such as `ecdsa-sha2-nistp256`.
 - **A damaged private key without a `.pub` shows up in the key list** as not
   recognized, with an audit warning, when it is named `id_*` or opens with a PEM
   private key header. It used to be left out, so the file sat in `~/.ssh` unseen.
