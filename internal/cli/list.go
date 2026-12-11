@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"unicode/utf8"
 )
 
 // keyInfo is the compact, stable JSON/text shape for `keyward list`: a curated
@@ -71,6 +72,11 @@ func writeKeysText(w io.Writer, infos []keyInfo) {
 		fmt.Fprintln(w, "No SSH keys found.")
 		return
 	}
+	pathW, algoW := 0, 0
+	for _, k := range infos {
+		pathW = max(pathW, utf8.RuneCountInString(displaySafe(k.Path)))
+		algoW = max(algoW, utf8.RuneCountInString(k.Algorithm))
+	}
 	for _, k := range infos {
 		lock := "no-pass"
 		if k.HasPassphrase {
@@ -82,7 +88,7 @@ func writeKeysText(w io.Writer, infos []keyInfo) {
 		if k.unparsed {
 			lock = "unparsed"
 		}
-		fmt.Fprintf(w, "%-40s %-12s %5d  %-11s %s\n",
-			displaySafe(k.Path), k.Algorithm, k.BitSize, lock, displaySafe(k.Comment))
+		fmt.Fprintf(w, "%-*s  %-*s %5d  %-11s %s\n",
+			pathW, displaySafe(k.Path), algoW, k.Algorithm, k.BitSize, lock, displaySafe(k.Comment))
 	}
 }
