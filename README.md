@@ -50,13 +50,16 @@ binary.
 ## Features
 
 - **Key management** — discover, inspect, generate, rotate, and delete SSH keys
-  (`ed25519` / `rsa`), with fingerprints, comments, and per-key tags & notes.
-- **Config editor** — edit `~/.ssh/config` host-by-host with validation, comment
-  toggling, and byte-identical round-trip serialization. Automatic backups
-  (last 5 kept).
+  (`ed25519` / `rsa`), with fingerprints, comments, per-key tags & notes, and
+  the config hosts that use each key.
+- **Config editor** — edit `~/.ssh/config` host-by-host with live validation
+  (bad values, values that have no effect, repeated hosts), a host filter,
+  copying and reordering hosts, comment toggling, and byte-identical round-trip
+  serialization. Automatic backups (last 5 kept).
 - **Security audit** — graded A–F report covering weak keys, missing
-  passphrases, file permissions, and risky config directives, each with a
-  concrete `fix:` hint.
+  passphrases, file permissions, risky config directives, expired or expiring
+  SSH certificates, duplicate key files, and an exposed ssh-agent socket, each
+  with a concrete `fix:` hint.
 - **Known hosts viewer** — browse `~/.ssh/known_hosts` (host, key type,
   fingerprint, `@revoked` / `@cert-authority` markers) and forget a host in
   place; the file is rewritten atomically with its mode preserved.
@@ -158,7 +161,8 @@ keyward [--version] [--help]
 | `↑/↓` or `j/k` | Move within a list |
 | `Enter` | Open / confirm |
 | `Esc` | Back / cancel |
-| `/` | Search (Keys screen) |
+| `/` | Search keys (Keys screen) / filter hosts (Config screen) |
+| `J` / `K` | Move the selected host down / up (Config screen) |
 | `i` | Import an external key (Keys screen) |
 | `A` | Add the selected key to ssh-agent (Detail screen) |
 | `q` | Quit (from the Keys screen) |
@@ -242,8 +246,6 @@ key parsing) depends only on [`filippo.io/age`](https://filippo.io/age) and
 Ideas being considered for after 1.0 (directions, not commitments):
 
 - `Include` directive support in the config editor (multi-file configs)
-- More audit checks: duplicate fingerprints, SSH certificate detection, agent
-  socket permissions
 - Hardware-backed keys (`sk-ssh-ed25519@openssh.com`, FIDO2) and SSH certificate
   management
 - Multiple or custom-location vaults, key-rotation reminders, and incremental
