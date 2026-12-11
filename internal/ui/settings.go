@@ -388,12 +388,26 @@ func (m settingsModel) viewMenu() string {
 	}
 
 	if m.editingSSHDir && m.formErr != nil {
-		sb.WriteString("\n  " + formErrorStyle.Render("✗  "+m.formErr.Error()) + "\n")
+		sb.WriteString("\n")
+		for _, l := range errorLines(m.formErr, m.width-2, 2) {
+			sb.WriteString("  " + formErrorStyle.Render(l) + "\n")
+		}
 	}
 
 	sb.WriteString("\n\n")
 	sb.WriteString(dimStyle.Render("  vault dir" + settingsValuePad("vault dir") + fitLeft(m.vaultDir, m.valueWidth())))
-	sb.WriteString("\n\n\n\n\n")
+	sb.WriteString("\n")
+
+	// Four blank rows above the footer, fewer on a short screen, none at all
+	// when the footer itself would not fit. view puts three rows above this.
+	blanks := 4
+	if m.height > 0 {
+		blanks = min(blanks, m.height-3-strings.Count(sb.String(), "\n")-1)
+	}
+	if blanks < 0 {
+		return sb.String()
+	}
+	sb.WriteString(strings.Repeat("\n", blanks))
 
 	const repo = "github.com/gateway-of-last-resort"
 	footer := Version + "  ·  " + repo
@@ -427,9 +441,10 @@ func (m settingsModel) viewChangePass() string {
 		sb.WriteString("\n")
 	}
 	if m.formErr != nil {
-		sb.WriteString("\n  ")
-		sb.WriteString(formErrorStyle.Render("✗  " + m.formErr.Error()))
 		sb.WriteString("\n")
+		for _, l := range errorLines(m.formErr, m.width-2, 2) {
+			sb.WriteString("  " + formErrorStyle.Render(l) + "\n")
+		}
 	}
 	return sb.String()
 }
@@ -440,4 +455,14 @@ func (m settingsModel) viewChangePass() string {
 // silently point somewhere else.
 func absUserPath(p string) (string, error) {
 	return filepath.Abs(keys.ExpandTilde(p))
+}
+
+// errorLines wraps a form error to width, cut to at most n lines.
+func errorLines(err error, width, n int) []string {
+	lines := wrapText("✗  "+err.Error(), width)
+	if len(lines) > n {
+		lines = lines[:n]
+		lines[n-1] = fitRight(lines[n-1]+"…", width)
+	}
+	return lines
 }

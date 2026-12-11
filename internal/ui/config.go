@@ -780,10 +780,10 @@ func (m configModel) createConfig() (configModel, tea.Cmd) {
 // new config and any unsaved edits would be lost on the next tab switch.
 type configCreatedMsg struct{ cfg *config.Config }
 
-// blockRows is the number of host rows that fit in the left pane, less one
-// while the add-host input is open.
+// blockRows is the number of host rows that fit under the file header (three
+// rows) and the pane header (two), less one while the add-host input is open.
 func (m configModel) blockRows() int {
-	rows := max(m.height-4, 1)
+	rows := max(m.height-5, 1)
 	if m.addingBlock {
 		rows--
 	}
@@ -796,7 +796,7 @@ func (m configModel) blockRows() int {
 // paramRows is the number of parameter rows that fit in the right pane, less
 // two while the add-parameter inputs are open.
 func (m configModel) paramRows() int {
-	rows := max(m.height-4, 1)
+	rows := max(m.height-5, 1)
 	if m.addingParam {
 		rows -= 2
 	}
@@ -922,8 +922,10 @@ func (m configModel) view() string {
 	if m.cfg.Modified {
 		unsaved = "  " + unsavedStyle.Render("[unsaved]")
 	}
+	tail := unsaved + m.issueSummary()
+	path := fitLeft(safeDisplay(m.cfg.Path), m.width-4-len("SSH Config  ")-lipgloss.Width(tail))
 	sb.WriteString(sectionHeaderStyle.Width(m.width).Render(
-		"SSH Config  "+dimStyle.Render(safeDisplay(m.cfg.Path))+unsaved+m.issueSummary(),
+		"SSH Config  "+dimStyle.Render(path)+tail,
 	) + "\n\n")
 	if note := m.globalNote(); note != "" {
 		sb.WriteString(note + "\n")
@@ -934,8 +936,8 @@ func (m configModel) view() string {
 	leftPane := m.renderBlocks(leftW)
 	rightPane := m.renderParams(rightW)
 
-	leftLines := strings.Split(leftPane, "\n")
-	rightLines := strings.Split(rightPane, "\n")
+	leftLines := strings.Split(strings.TrimSuffix(leftPane, "\n"), "\n")
+	rightLines := strings.Split(strings.TrimSuffix(rightPane, "\n"), "\n")
 	maxLines := len(leftLines)
 	if len(rightLines) > maxLines {
 		maxLines = len(rightLines)

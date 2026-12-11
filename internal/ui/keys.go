@@ -69,6 +69,12 @@ const (
 	colStat = 12
 )
 
+// nameWidth is the Name column: colName, or what is left of a narrower window
+// after the gutter, the other columns and the gaps between them.
+func (m keyListModel) nameWidth() int {
+	return max(min(colName, m.width-(2+2+colAlgo+2+colBits+2+colStat)), 8)
+}
+
 func (m keyListModel) update(msg tea.Msg) (keyListModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
@@ -220,7 +226,7 @@ func (m keyListModel) view() string {
 
 	// table header
 	hdr := fmt.Sprintf("  %-*s  %-*s  %-*s  %s",
-		colName, "Name",
+		m.nameWidth(), "Name",
 		colAlgo, "Algorithm",
 		colBits, "Bits",
 		"Status",
@@ -254,7 +260,7 @@ func (m keyListModel) view() string {
 func (m keyListModel) renderRow(item visibleItem, selected bool) string {
 	// IdentityPath falls back to the public path so the row is never nameless.
 
-	name := fitLeft(safeDisplay(item.key.IdentityPath()), colName)
+	name := fitLeft(safeDisplay(item.key.IdentityPath()), m.nameWidth())
 	algo := pad(item.key.Algorithm, colAlgo)
 	bits := pad("-", colBits)
 	if item.key.BitSize > 0 {
@@ -274,7 +280,7 @@ func (m keyListModel) renderRow(item visibleItem, selected bool) string {
 	}
 
 	body := fmt.Sprintf("%-*s  %-*s  %-*s  %s",
-		colName, name,
+		m.nameWidth(), name,
 		colAlgo, algo,
 		colBits, bits,
 		statusStr,

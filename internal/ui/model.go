@@ -700,6 +700,7 @@ func (m Model) syncScroll() Model {
 	m.auditView = m.auditView.syncScroll()
 	m.cfgEditor = m.cfgEditor.syncScroll()
 	m.knownHosts = m.knownHosts.syncScroll()
+	m.backupView = m.backupView.syncScroll()
 	return m
 }
 
@@ -748,9 +749,8 @@ func (m Model) innerWidth() int {
 
 func (m Model) propagateSize() Model {
 	w := m.innerWidth()
-	// chrome: border(2) + app line + blank + tab bar + top sep + bottom sep + status hint = 8 lines,
-	// plus the message area while it is shown
-	avail := m.height - 8 - m.messageHeight()
+	// The same rows View leaves for the body.
+	avail := m.height - 3 - lipgloss.Height(m.titleBar()) - lipgloss.Height(m.statusBar()) - m.messageHeight()
 	if avail < 1 {
 		avail = 1
 	}
