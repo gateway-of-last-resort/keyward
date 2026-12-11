@@ -4,6 +4,7 @@
 package agent
 
 import (
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"net"
@@ -49,8 +50,10 @@ func AddKey(a agent.Agent, privPEM, passphrase []byte, comment string) error {
 			return ErrPassphraseRequired
 		}
 		raw, err = ssh.ParseRawPrivateKeyWithPassphrase(privPEM, passphrase)
-		if err != nil {
-			return fmt.Errorf("%w: %w", ErrWrongPassphrase, err)
+		if errors.Is(err, x509.IncorrectPasswordError) {
+			return ErrWrongPassphrase
+		} else if err != nil {
+			return fmt.Errorf("%w: %w", ErrAddFailed, err)
 		}
 	} else if err != nil {
 		return fmt.Errorf("%w: %w", ErrAddFailed, err)

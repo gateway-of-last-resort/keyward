@@ -32,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A wrong passphrase when adding a key to ssh-agent reads `wrong passphrase`,**
+  without the library detail that followed it.
 - **Rotating a key with no passphrase asks first.** Leaving both fields empty
   used to write an unencrypted key without a word.
 - **Keys with ssh's default names are not reported as unused.** `id_ed25519`,
