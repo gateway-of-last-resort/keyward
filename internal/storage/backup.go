@@ -43,13 +43,20 @@ func CreateBackup(sshDir, vaultDir string, identity age.Identity) (BackupResult,
 		return BackupResult{}, fmt.Errorf("%w: %s is not a directory", ErrBackupFailed, sshDir)
 	}
 
+	// WalkDir does not descend into a root that is a symlink, and dotfile
+	// managers often make ~/.ssh one.
+	root, err := filepath.EvalSymlinks(sshDir)
+	if err != nil {
+		return BackupResult{}, fmt.Errorf("%w: %w", ErrBackupFailed, err)
+	}
+
 	var files []archiveEntry
 	var skipped []string
-	walkErr := filepath.WalkDir(sshDir, func(path string, d fs.DirEntry, err error) error {
-		if path == sshDir {
+	walkErr := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if path == root {
 			return err
 		}
-		rel, relErr := filepath.Rel(sshDir, path)
+		rel, relErr := filepath.Rel(root, path)
 		if relErr != nil {
 			return relErr
 		}

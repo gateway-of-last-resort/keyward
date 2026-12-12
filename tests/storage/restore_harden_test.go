@@ -365,3 +365,53 @@ func TestRestore_KeepsModTime(t *testing.T) {
 		t.Errorf("mtime = %v, want %v", info.ModTime(), old)
 	}
 }
+
+func TestBackup_SSHDirIsASymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating symlinks needs elevated rights on Windows")
+	}
+	root := t.TempDir()
+	target := filepath.Join(root, "dotfiles", "ssh")
+	if err := os.MkdirAll(filepath.Join(target, "config.d"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{"id_ed25519": "KEY", "config.d/work": "Host work\n"}
+	for name, data := range files {
+		if err := os.WriteFile(filepath.Join(target, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sshDir := filepath.Join(root, "home", ".ssh")
+	if err := os.MkdirAll(filepath.Dir(sshDir), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, sshDir); err != nil {
+		t.Fatal(err)
+	}
+
+	id := newIdentity(t)
+	res, err := storage.CreateBackup(sshDir, t.TempDir(), id)
+	if err != nil {
+		t.Fatalf("CreateBackup: %v", err)
+	}
+	if len(res.Skipped) != 0 {
+		t.Errorf("skipped %v", res.Skipped)
+	}
+
+	for name := range files {
+		if err := os.Remove(filepath.Join(target, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := storage.RestoreBackup(res.Path, sshDir, t.TempDir(), id); err != nil {
+		t.Fatalf("RestoreBackup: %v", err)
+	}
+	if fi, err := os.Lstat(sshDir); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("%s is no longer a symlink (err %v)", sshDir, err)
+	}
+	for name, want := range files {
+		if got, err := os.ReadFile(filepath.Join(target, name)); err != nil || string(got) != want {
+			t.Errorf("%s = %q (err %v), want %q", name, got, err, want)
+		}
+	}
+}
