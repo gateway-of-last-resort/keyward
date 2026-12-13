@@ -31,7 +31,7 @@ func ValidateBlock(b *Block) []ValidationResult {
 	}
 
 	if port, ok := first("Port"); ok {
-		n, err := strconv.Atoi(port.Value)
+		n, err := strconv.Atoi(Unquote(port.Value))
 		switch {
 		case err != nil:
 			add(port, "Port", "Port must be a number", LevelError)
@@ -60,8 +60,9 @@ func ValidateBlock(b *Block) []ValidationResult {
 	}
 
 	if shk, ok := first("StrictHostKeyChecking"); ok {
-		switch strings.ToLower(shk.Value) {
-		case "yes", "no", "off", "ask", "accept-new":
+		_, isFlag := Flag(shk.Value)
+		switch v := strings.ToLower(Unquote(shk.Value)); {
+		case isFlag, v == "off", v == "ask", v == "accept-new":
 		default:
 			add(shk, "StrictHostKeyChecking", "StrictHostKeyChecking must be yes, no, ask or accept-new", LevelWarning)
 		}
@@ -81,15 +82,38 @@ func privateKeyTooOpen(path string, perm os.FileMode) bool {
 }
 
 func validForwardAgent(value string) bool {
-	switch strings.ToLower(value) {
-	case "yes", "no":
+	if _, ok := Flag(value); ok {
 		return true
 	}
+	value = Unquote(value)
 	return strings.HasPrefix(value, "/") || strings.HasPrefix(value, "~") || strings.HasPrefix(value, "$")
 }
 
-func disablesHostKeyChecking(value string) bool {
-	return strings.EqualFold(value, "no") || strings.EqualFold(value, "off")
+// Unquote returns a one-word argument without the double quotes ssh strips
+// from it, so "22" and 22 are the same port.
+func Unquote(value string) string {
+	if len(value) >= 2 && value[0] == '"' && value[len(value)-1] == '"' {
+		return value[1 : len(value)-1]
+	}
+	return value
+}
+
+// Flag reads a yes/no argument the way ssh does: true and false count too.
+func Flag(value string) (on, ok bool) {
+	switch strings.ToLower(Unquote(value)) {
+	case "yes", "true":
+		return true, true
+	case "no", "false":
+		return false, true
+	}
+	return false, false
+}
+
+// DisablesHostKeyChecking reports whether a StrictHostKeyChecking value turns
+// the check off.
+func DisablesHostKeyChecking(value string) bool {
+	on, ok := Flag(value)
+	return ok && !on || strings.EqualFold(Unquote(value), "off")
 }
 
 // ValidateConfig checks every block and the relations between them: ssh takes
@@ -104,7 +128,7 @@ func ValidateConfig(c *Config) []ValidationResult {
 			continue
 		}
 		global[strings.ToLower(token.Key)] = true
-		if strings.EqualFold(token.Key, "StrictHostKeyChecking") && disablesHostKeyChecking(token.Value) {
+		if strings.EqualFold(token.Key, "StrictHostKeyChecking") && DisablesHostKeyChecking(token.Value) {
 			results = append(results, ValidationResult{
 				Block: &c.Global, TokenIdx: i, Line: token.LineNum, Field: "StrictHostKeyChecking",
 				Message: "StrictHostKeyChecking no before the first Host applies to every host",
@@ -124,7 +148,7 @@ func ValidateConfig(c *Config) []ValidationResult {
 			switch token.Type {
 			case PARAM:
 				key := strings.ToLower(token.Key)
-				if isStar && !starSeen && key == "stricthostkeychecking" && disablesHostKeyChecking(token.Value) {
+				if isStar && !starSeen && key == "stricthostkeychecking" && DisablesHostKeyChecking(token.Value) {
 					results = append(results, ValidationResult{
 						Block: b, TokenIdx: i, Line: token.LineNum, Field: "StrictHostKeyChecking",
 						Message: "StrictHostKeyChecking no in Host * applies to every host",

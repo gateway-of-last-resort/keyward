@@ -319,3 +319,38 @@ func TestValidateBlock_TrailingComments(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateBlock_QuotesAndTrueFalse(t *testing.T) {
+	c := cfgBytes(t, "Host a\n    Port \"22\"\n    ForwardAgent \"yes\"\n    StrictHostKeyChecking false\n"+
+		"Host b\n    ForwardAgent true\n    StrictHostKeyChecking \"no\"\n")
+	for _, p := range []string{"a", "b"} {
+		for _, r := range config.ValidateBlock(findBlock(&c, p)) {
+			t.Errorf("host %s: unexpected finding on line %d: %s %s", p, r.Line, r.Field, r.Message)
+		}
+	}
+}
+
+func TestValidateParamValue_QuotesAndTrueFalse(t *testing.T) {
+	for _, tt := range [][2]string{
+		{"Port", `"2222"`}, {"Compression", "true"}, {"BatchMode", `"false"`},
+		{"ForwardAgent", "true"}, {"AddKeysToAgent", "false"}, {"AddKeysToAgent", `"yes"`},
+	} {
+		if err := config.ValidateParamValue(tt[0], tt[1]); err != nil {
+			t.Errorf("%s %s: %v", tt[0], tt[1], err)
+		}
+	}
+	if err := config.ValidateParamValue("AddKeysToAgent", `""`); err == nil {
+		t.Error(`AddKeysToAgent "" was accepted`)
+	}
+}
+
+func TestDisablesHostKeyChecking(t *testing.T) {
+	for v, want := range map[string]bool{
+		"no": true, "off": true, "false": true, `"no"`: true, "NO": true,
+		"yes": false, "true": false, "ask": false, "accept-new": false,
+	} {
+		if got := config.DisablesHostKeyChecking(v); got != want {
+			t.Errorf("DisablesHostKeyChecking(%q) = %v, want %v", v, got, want)
+		}
+	}
+}

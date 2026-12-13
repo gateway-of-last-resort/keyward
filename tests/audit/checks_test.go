@@ -552,3 +552,20 @@ func TestAudit_TrailingComments(t *testing.T) {
 		t.Errorf("unexpected %s 'Identity file does not exist' finding", sev)
 	}
 }
+
+func TestAudit_QuotedAndTrueFalseValues(t *testing.T) {
+	dir := t.TempDir()
+	for _, cfg := range []string{
+		"Host a\n    StrictHostKeyChecking false\n",
+		"Host a\n    StrictHostKeyChecking \"no\"\n",
+	} {
+		if _, found := hasMessage(runConfigAudit(t, cfg, dir), "StrictHostKeyChecking is disabled"); !found {
+			t.Errorf("not flagged: %q", cfg)
+		}
+	}
+	for _, cfg := range []string{"Host a\n    ForwardAgent true\n", "Host a\n    ForwardAgent \"yes\"\n"} {
+		if _, found := hasMessage(runConfigAudit(t, cfg, dir), "ForwardAgent is enabled"); !found {
+			t.Errorf("not flagged: %q", cfg)
+		}
+	}
+}

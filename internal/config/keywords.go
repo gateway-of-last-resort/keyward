@@ -92,7 +92,7 @@ func ValidateParamValue(key, val string) error {
 	}
 	low := strings.ToLower(key)
 	if _, ok := numericKeys[low]; ok {
-		n, err := strconv.Atoi(val)
+		n, err := strconv.Atoi(Unquote(val))
 		if err != nil {
 			return fmt.Errorf("%s must be a number", key)
 		}
@@ -104,9 +104,7 @@ func ValidateParamValue(key, val string) error {
 		}
 	}
 	if _, ok := boolKeys[low]; ok {
-		switch strings.ToLower(val) {
-		case "yes", "no":
-		default:
+		if _, ok := Flag(val); !ok {
 			return fmt.Errorf("%s must be yes or no", key)
 		}
 	}
@@ -117,8 +115,12 @@ func ValidateParamValue(key, val string) error {
 		}
 	case "addkeystoagent":
 		// yes, no, ask, confirm, or a lifetime such as "1h", alone or after confirm.
-		switch first := strings.ToLower(strings.Fields(val)[0]); {
-		case first == "yes", first == "no", first == "ask", first == "confirm":
+		words := strings.Fields(Unquote(val))
+		if len(words) == 0 {
+			return fmt.Errorf("value must not be empty")
+		}
+		switch first := strings.ToLower(words[0]); {
+		case first == "yes", first == "no", first == "true", first == "false", first == "ask", first == "confirm":
 		case first[0] >= '0' && first[0] <= '9':
 		default:
 			return fmt.Errorf("%s must be yes, no, ask, confirm or a lifetime like 1h", key)

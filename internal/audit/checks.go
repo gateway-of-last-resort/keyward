@@ -294,7 +294,7 @@ func checkStrictHostKeyChecking(cfg *config.Config) []AuditResult {
 	var results []AuditResult
 	for _, scope := range configScopes(cfg) {
 		if value, found := config.GetParam(scope, "StrictHostKeyChecking"); found {
-			if strings.EqualFold(value[0], "no") || strings.EqualFold(value[0], "off") {
+			if config.DisablesHostKeyChecking(value[0]) {
 				results = append(results, AuditResult{
 					Severity: Warning,
 					Category: CategoryConfig,
@@ -461,7 +461,7 @@ func checkForwardAgent(cfg *config.Config) []AuditResult {
 	var results []AuditResult
 	for _, scope := range configScopes(cfg) {
 		if value, found := config.GetParam(scope, "ForwardAgent"); found {
-			if strings.EqualFold(value[0], "yes") {
+			if on, _ := config.Flag(value[0]); on {
 				results = append(results, AuditResult{
 					Severity: Warning,
 					Category: CategoryConfig,
