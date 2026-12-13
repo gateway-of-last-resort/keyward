@@ -98,7 +98,7 @@ func toggleAt(b *Block, i int) bool {
 		if raw == "" {
 			// An edited or new line has no Raw; rebuild it the way Serialize
 			// would have written it, and let it take the file's line ending.
-			raw = b.Tokens[i].Key + b.Tokens[i].Sep + b.Tokens[i].Value
+			raw = b.Tokens[i].Key + b.Tokens[i].Sep + b.Tokens[i].Value + b.Tokens[i].Comment
 			if !b.IsGlobal {
 				raw = "    " + raw
 			}
@@ -107,6 +107,7 @@ func toggleAt(b *Block, i int) bool {
 		b.Tokens[i].Raw = "# " + raw
 		b.Tokens[i].Type = COMMENT
 		b.Tokens[i].Value = ""
+		b.Tokens[i].Comment = ""
 		b.Tokens[i].Sep = ""
 		b.Tokens[i].Key = ""
 		return true
@@ -138,6 +139,7 @@ func toggleAt(b *Block, i int) bool {
 	b.Tokens[i].Key = newToken.Key
 	b.Tokens[i].Sep = newToken.Sep
 	b.Tokens[i].Value = newToken.Value
+	b.Tokens[i].Comment = newToken.Comment
 	b.Tokens[i].Type = PARAM
 	return true
 }

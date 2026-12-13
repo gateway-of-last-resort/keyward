@@ -500,3 +500,53 @@ func TestSerialize_MixedEndings(t *testing.T) {
 		}
 	})
 }
+
+func TestParseBytes_TrailingComment(t *testing.T) {
+	tests := []struct {
+		line, value, comment string
+	}{
+		{"Port 2222 # web", "2222", " # web"},
+		{"Port=2222\t#web", "2222", "\t#web"},
+		{"User a#b", "a#b", ""},
+		{`IdentityFile "~/.ssh/k #1" # work`, `"~/.ssh/k #1"`, " # work"},
+		{"Port #2222", "", "#2222"},
+		{"ProxyCommand nc %h %p # via bastion", "nc %h %p # via bastion", ""},
+		{"LocalCommand echo # done", "echo # done", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.line, func(t *testing.T) {
+			raw := "Host a # lab hosts\n    " + tt.line + "\n"
+			c := cfgBytes(t, raw)
+			b := findBlock(&c, "a")
+			if b == nil {
+				t.Fatalf("no block a, got %+v", c.Blocks)
+			}
+			tok := b.Tokens[1]
+			if tok.Value != tt.value || tok.Comment != tt.comment {
+				t.Errorf("Value, Comment = %q, %q, want %q, %q", tok.Value, tok.Comment, tt.value, tt.comment)
+			}
+			if got := string(config.Serialize(&c)); got != raw {
+				t.Errorf("round trip changed the file:\n%q\nwant\n%q", got, raw)
+			}
+		})
+	}
+}
+
+func TestEdit_KeepsTrailingComment(t *testing.T) {
+	c := cfgBytes(t, "Host a # lab\n    Port 2222 # web\n")
+	b := findBlock(&c, "a")
+	setParam(b, "Port", "2200")
+	config.RenameHost(b, "b")
+	if got, want := string(config.Serialize(&c)), "Host b # lab\n    Port 2200 # web\n"; got != want {
+		t.Fatalf("after edit:\n%q\nwant\n%q", got, want)
+	}
+
+	for range 2 {
+		if !config.ToggleAt(b, 1) {
+			t.Fatal("toggle failed")
+		}
+	}
+	if tok := b.Tokens[1]; tok.Value != "2200" || tok.Comment != " # web" {
+		t.Errorf("after toggling twice: Value, Comment = %q, %q", tok.Value, tok.Comment)
+	}
+}

@@ -1160,6 +1160,16 @@ func (m configModel) renderBlocks(width int) string {
 
 // inputLine is the host filter field, or the note about a filter that is in
 // effect. The root model shows it at the bottom, above the key hints.
+// paramValueParts fits a parameter's value, then as much of its trailing
+// comment as is left of a w columns wide window.
+func paramValueParts(t config.Token, w int) (value, comment string) {
+	value = fitRight(t.Value, w)
+	if room := w - len([]rune(value)); t.Comment != "" && room > 3 {
+		comment = fitRight(t.Comment, room)
+	}
+	return value, comment
+}
+
 func (m configModel) filterWidth() int { return max(m.width-5, 20) }
 
 func (m configModel) inputLine() string {
@@ -1208,7 +1218,8 @@ func (m configModel) renderParams(width int) string {
 	for i := start; i < end; i++ {
 		t := tokens[i]
 		// Key and value are free text off disk, like the comment rows below.
-		t.Key, t.Value = safeDisplay(t.Key), safeDisplay(t.Value)
+		t.Key, t.Value, t.Comment = safeDisplay(t.Key), safeDisplay(t.Value), safeDisplay(t.Comment)
+		value, comment := paramValueParts(t, valueW)
 		isCursor := i == m.paramCursor
 		isEditing := m.editing && isCursor
 		issue, flagged := issues[paramTokenIdx(&blk, i)]
@@ -1233,13 +1244,13 @@ func (m configModel) renderParams(width int) string {
 			// Selected while the Params pane is focused: bar + bright fill. The
 			// bar shows only while Params is the active column: when focus is on
 			// Hosts this row falls through to the plain bright style below.
-			body := fmt.Sprintf("%-20s  %s", t.Key, fitRight(t.Value, valueW))
+			body := fmt.Sprintf("%-20s  %s", t.Key, value+comment)
 			row = selAccentStyle.Render("▎") + activeParamStyle.Width(width-1).Render(body)
 		default:
 			// Every other param row: lavender key + bright value; no bar, no dim.
 			row = fmt.Sprintf(" %s  %s",
 				paramKeyStyle.Render(fmt.Sprintf("%-20s", t.Key)),
-				nameStyle.Render(fitRight(t.Value, valueW)),
+				nameStyle.Render(value)+commentedStyle.Render(comment),
 			)
 			// The mark trails the value, as it trails the name in the Hosts pane.
 			if flagged {

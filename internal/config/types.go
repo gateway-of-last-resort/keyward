@@ -20,7 +20,8 @@ const (
 type Token struct {
 	Type    TokenType
 	Key     string // for PARAM/HOST/MATCH
-	Value   string // for PARAM/HOST/MATCH
+	Value   string // for PARAM/HOST/MATCH, without Comment
+	Comment string // trailing "# ..." with the whitespace before it
 	Sep     string // " " or "="
 	Raw     string // original str for raw data
 	LineNum int    // for errors

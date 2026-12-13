@@ -531,3 +531,24 @@ func TestAudit_AgentSocketPermissions(t *testing.T) {
 		})
 	}
 }
+
+func TestAudit_TrailingComments(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	sshDir := filepath.Join(home, ".ssh")
+	if err := os.MkdirAll(sshDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sshDir, "k1"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	results := runConfigAudit(t, "Host a # lab\n    IdentityFile ~/.ssh/k1 # work\n    StrictHostKeyChecking no # lab\n", sshDir)
+	if _, found := hasMessage(results, "StrictHostKeyChecking is disabled"); !found {
+		t.Error("StrictHostKeyChecking no with a comment was not flagged")
+	}
+	if sev, found := hasMessage(results, "Identity file does not exist"); found {
+		t.Errorf("unexpected %s 'Identity file does not exist' finding", sev)
+	}
+}

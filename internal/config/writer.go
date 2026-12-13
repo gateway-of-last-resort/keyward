@@ -39,9 +39,9 @@ func renderToken(t Token, inBlock bool, eol string) (text, ending string) {
 		return t.Raw, eol
 	}
 	if inBlock && t.Type == PARAM {
-		return "    " + t.Key + t.Sep + t.Value, eol
+		return "    " + t.Key + t.Sep + t.Value + t.Comment, eol
 	}
-	return t.Key + t.Sep + t.Value, eol
+	return t.Key + t.Sep + t.Value + t.Comment, eol
 }
 
 // Serialize renders the config back to bytes, preserving original raw lines where unchanged.

@@ -310,3 +310,12 @@ func TestValidateBlock_ReportsTokenIndex(t *testing.T) {
 		t.Fatalf("results = %+v, want one finding on token 2", results)
 	}
 }
+
+func TestValidateBlock_TrailingComments(t *testing.T) {
+	c := cfgBytes(t, "Host a # lab\n    Port 2222 # web\n    ForwardAgent yes # jump host\n    Compression no # slow link\n")
+	if got := config.ValidateBlock(findBlock(&c, "a")); len(got) != 0 {
+		for _, r := range got {
+			t.Errorf("unexpected finding on line %d: %s %s", r.Line, r.Field, r.Message)
+		}
+	}
+}

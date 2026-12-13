@@ -53,7 +53,31 @@ func parseParam(raw string) Token {
 		t.Sep = " "
 	}
 	t.Value = strings.TrimSpace(rest)
+	if !commandKeywords[strings.ToLower(t.Key)] {
+		t.Value, t.Comment = splitComment(t.Value)
+	}
 	return t
+}
+
+// commandKeywords take the rest of the line as a shell command, '#' included.
+var commandKeywords = map[string]bool{
+	"proxycommand": true, "localcommand": true, "remotecommand": true, "knownhostscommand": true,
+}
+
+// splitComment cuts a trailing comment off a trimmed argument: ssh_config ends
+// the line at a '#' that starts a word outside double quotes.
+func splitComment(arg string) (value, comment string) {
+	inQuote := false
+	for i := 0; i < len(arg); i++ {
+		switch c := arg[i]; {
+		case c == '"':
+			inQuote = !inQuote
+		case c == '#' && !inQuote && (i == 0 || arg[i-1] == ' ' || arg[i-1] == '\t'):
+			value = strings.TrimRight(arg[:i], " \t")
+			return value, arg[len(value):]
+		}
+	}
+	return arg, ""
 }
 
 func tokenize(data []byte) []Token {
@@ -85,12 +109,12 @@ func tokenize(data []byte) []Token {
 			if hasKeyword(lower, "host") {
 				tokens[i].Type = HOST
 				tokens[i].Key = trimmed[:len("host")]
-				tokens[i].Value = keywordArg(trimmed, len("host"))
+				tokens[i].Value, tokens[i].Comment = splitComment(keywordArg(trimmed, len("host")))
 				tokens[i].Sep = " "
 			} else if hasKeyword(lower, "match") {
 				tokens[i].Type = MATCH
 				tokens[i].Key = trimmed[:len("match")]
-				tokens[i].Value = keywordArg(trimmed, len("match"))
+				tokens[i].Value, tokens[i].Comment = splitComment(keywordArg(trimmed, len("match")))
 				tokens[i].Sep = " "
 			} else {
 				tokens[i] = parseParam(raw)
