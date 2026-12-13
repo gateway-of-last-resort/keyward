@@ -315,6 +315,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		s := msg.store
 		m.identity = msg.identity
 		m.store = &s
+		if msg.setAside != "" {
+			return m, tea.Sequence(navigate(ScreenKeys), showStatus(statusError,
+				"the metadata file was damaged and is kept as "+filepath.Base(msg.setAside)+
+					"; tags and notes start empty. A backup on the Backup screen can bring them back"))
+		}
 		return m, navigate(ScreenKeys)
 
 	case navigateMsg:

@@ -76,6 +76,27 @@ func Load(dir string, identity age.Identity) (Store, error) {
 	return Store{}, err
 }
 
+// LoadOrSetAside is Load for opening the vault. When metadata.age and its .bak
+// both fail to decrypt or parse, the damaged file is renamed to
+// metadata.age.damaged-<time> and an empty store is returned with that path,
+// so the vault opens and the file is still there to recover from.
+func LoadOrSetAside(dir string, identity age.Identity) (s Store, setAside string, err error) {
+	s, err = Load(dir, identity)
+	damaged := errors.Is(err, ErrCorrupted) || errors.Is(err, crypto.ErrDecryptFailed)
+	if err == nil || !damaged {
+		return s, "", err
+	}
+	metaMu.Lock()
+	defer metaMu.Unlock()
+	metaPath := filepath.Join(dir, metadataFile)
+	setAside = metaPath + ".damaged-" + time.Now().Format("2006-01-02_15-04-05")
+	if rnErr := os.Rename(metaPath, setAside); rnErr != nil {
+		return Store{}, "", fmt.Errorf("%w (and it could not be set aside: %w)", err, rnErr)
+	}
+	_ = fsutil.SyncDir(dir)
+	return Store{Keys: make(map[string]KeyMetadata)}, setAside, nil
+}
+
 // readStore reads, decrypts, and unmarshals a single metadata file.
 func readStore(path string, identity age.Identity) (Store, error) {
 	data, err := os.ReadFile(path)

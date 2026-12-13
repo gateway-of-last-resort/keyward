@@ -18,6 +18,7 @@ import (
 type vaultReadyMsg struct {
 	identity age.Identity
 	store    storage.Store
+	setAside string // damaged metadata file moved out of the way, if any
 }
 
 // vaultErrMsg is emitted by setup/unlock commands on failure so the form
@@ -150,11 +151,11 @@ func (m setupModel) submit() (setupModel, tea.Cmd) {
 		if err != nil {
 			return vaultErrMsg{err}
 		}
-		store, err := storage.Load(vaultDir, identity)
+		store, setAside, err := storage.LoadOrSetAside(vaultDir, identity)
 		if err != nil {
 			return vaultErrMsg{err}
 		}
-		return vaultReadyMsg{identity: identity, store: store}
+		return vaultReadyMsg{identity: identity, store: store, setAside: setAside}
 	}
 	return m, tea.Batch(m.spinner.Tick, initCmd)
 }
@@ -277,11 +278,11 @@ func (m unlockModel) submit() (unlockModel, tea.Cmd) {
 		if err != nil {
 			return vaultErrMsg{err}
 		}
-		store, err := storage.Load(vaultDir, identity)
+		store, setAside, err := storage.LoadOrSetAside(vaultDir, identity)
 		if err != nil {
 			return vaultErrMsg{err}
 		}
-		return vaultReadyMsg{identity: identity, store: store}
+		return vaultReadyMsg{identity: identity, store: store, setAside: setAside}
 	}
 	return m, tea.Batch(m.spinner.Tick, unlockCmd)
 }

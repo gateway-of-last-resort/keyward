@@ -361,6 +361,69 @@ func TestLoad_BakRecovery(t *testing.T) {
 // TestLoad_CorruptPrimaryRecoversFromBak covers a crash where the primary file
 // exists but is truncated/corrupt while a good .bak is present. Load must
 // recover from .bak, promote it, and return the data.
+func TestLoadOrSetAside(t *testing.T) {
+	id := newIdentity(t)
+
+	t.Run("damaged and no backup", func(t *testing.T) {
+		dir := t.TempDir()
+		metaPath := filepath.Join(dir, "metadata.age")
+		if err := os.WriteFile(metaPath, []byte("garbage"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		s, setAside, err := storage.LoadOrSetAside(dir, id)
+		if err != nil || setAside == "" || len(s.Keys) != 0 {
+			t.Fatalf("LoadOrSetAside = %d keys, %q, %v", len(s.Keys), setAside, err)
+		}
+		if got, err := os.ReadFile(setAside); err != nil || string(got) != "garbage" {
+			t.Errorf("set-aside file = %q, %v", got, err)
+		}
+		if _, err := os.Stat(metaPath); !os.IsNotExist(err) {
+			t.Errorf("metadata.age still there: %v", err)
+		}
+		if err := storage.Save(&s, dir, id); err != nil {
+			t.Fatalf("Save after setting aside: %v", err)
+		}
+	})
+
+	t.Run("readable or missing is left alone", func(t *testing.T) {
+		dir := t.TempDir()
+		if _, setAside, err := storage.LoadOrSetAside(dir, id); err != nil || setAside != "" {
+			t.Fatalf("missing file: %q, %v", setAside, err)
+		}
+		s := &storage.Store{Keys: map[string]storage.KeyMetadata{}}
+		if err := storage.Put(s, testMeta("SHA256:kept")); err != nil {
+			t.Fatal(err)
+		}
+		if err := storage.Save(s, dir, id); err != nil {
+			t.Fatal(err)
+		}
+		loaded, setAside, err := storage.LoadOrSetAside(dir, id)
+		if err != nil || setAside != "" {
+			t.Fatalf("good file: %q, %v", setAside, err)
+		}
+		if _, err := storage.Get(loaded, "SHA256:kept"); err != nil {
+			t.Error("good metadata was not loaded")
+		}
+	})
+
+	t.Run("unreadable is not set aside", func(t *testing.T) {
+		if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+			t.Skip("needs POSIX permissions and a non-root user")
+		}
+		dir := t.TempDir()
+		metaPath := filepath.Join(dir, "metadata.age")
+		if err := os.WriteFile(metaPath, []byte("x"), 0o000); err != nil {
+			t.Fatal(err)
+		}
+		if _, setAside, err := storage.LoadOrSetAside(dir, id); err == nil || setAside != "" {
+			t.Fatalf("permission error must surface: %q, %v", setAside, err)
+		}
+		if _, err := os.Stat(metaPath); err != nil {
+			t.Errorf("metadata.age was moved: %v", err)
+		}
+	})
+}
+
 func TestLoad_CorruptPrimaryRecoversFromBak(t *testing.T) {
 	dir := t.TempDir()
 	id := newIdentity(t)
