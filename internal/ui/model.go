@@ -46,6 +46,10 @@ type Model struct {
 	width  int
 	height int
 
+	// quitPending is set while the "quit without saving the config?" question
+	// waits for its answer.
+	quitPending bool
+
 	// paths
 	sshDir        string
 	vaultDir      string
@@ -293,9 +297,19 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.propagateSize(), nil
 
 	case tea.KeyMsg:
+		if m.quitPending {
+			m.quitPending = false
+			if k := msg.String(); k == "q" || k == "ctrl+c" {
+				return m, tea.Quit
+			}
+			return m.propagateSize().syncScroll(), nil
+		}
 		if next, cmd, ok := m.globalKey(msg); ok {
 			return next, cmd
 		}
+
+	case quitMsg:
+		return m.quit()
 
 	case vaultReadyMsg:
 		s := msg.store
@@ -374,7 +388,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // when the key belongs to the active screen.
 func (m Model) globalKey(msg tea.KeyMsg) (Model, tea.Cmd, bool) {
 	if msg.String() == "ctrl+c" {
-		return m, tea.Quit, true
+		next, cmd := m.quit()
+		return next, cmd, true
 	}
 	switch m.active {
 	case ScreenDetail, ScreenSetup, ScreenUnlock:
@@ -399,6 +414,19 @@ func (m Model) globalKey(msg tea.KeyMsg) (Model, tea.Cmd, bool) {
 		return m, m.prevTab(), true
 	}
 	return m, nil, false
+}
+
+// quitMsg asks the root model to quit; a screen sends it instead of tea.Quit so
+// unsaved config edits are asked about first.
+type quitMsg struct{}
+
+// quit exits, or first asks when the config editor holds unsaved edits.
+func (m Model) quit() (Model, tea.Cmd) {
+	if m.cfg == nil || !m.cfg.Modified {
+		return m, tea.Quit
+	}
+	m.quitPending = true
+	return m.propagateSize().syncScroll(), nil
 }
 
 // reaudit re-runs the audit over m.keys and rebuilds the key list from it. The
@@ -646,6 +674,7 @@ func (m Model) navigate(msg navigateMsg) (Model, tea.Cmd) {
 		m.knownHosts = newKnownHostsModel(entries, m.sshDir, path)
 	case ScreenBackup:
 		m.backupView = newBackupModel(m.sshDir, m.vaultDir, m.identity)
+		m.backupView.configUnsaved = m.cfg != nil && m.cfg.Modified
 	case ScreenSettings:
 		m.settingsView = newSettingsModel(m.masterKeyPath, m.sshDir, m.vaultDir)
 	}
@@ -852,6 +881,9 @@ func (m Model) statusBar() string {
 		hints = m.settingsView.hints()
 	case ScreenKnownHosts:
 		hints = m.knownHosts.hints()
+	}
+	if m.quitPending {
+		hints = "q / ctrl+c  quit without saving  ·  any other key  stay"
 	}
 	// While a question waits in the message area, its answer keys are these
 	// hints: show them in the question's yellow so the two read together.

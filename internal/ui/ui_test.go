@@ -669,9 +669,58 @@ func TestSaveStore_StaleSnapshotDropped(t *testing.T) {
 
 func TestNav_QQuitsFromKeys(t *testing.T) {
 	m := Model{active: ScreenKeys}
-	_, cmd := m.Update(k("q"))
+	next, cmd := m.Update(k("q"))
+	_, cmd = next.Update(runCmd(cmd))
 	if _, ok := runCmd(cmd).(tea.QuitMsg); !ok {
 		t.Fatalf("q on keys screen should quit; got %T", runCmd(cmd))
+	}
+}
+
+func TestQuit_AsksAboutUnsavedConfig(t *testing.T) {
+	press := func(m Model, key string) (Model, tea.Cmd) {
+		next, cmd := m.Update(k(key))
+		if msg, ok := runCmd(cmd).(quitMsg); ok {
+			next, cmd = next.(Model).Update(msg)
+		}
+		return next.(Model), cmd
+	}
+	quits := func(cmd tea.Cmd) bool {
+		_, ok := runCmd(cmd).(tea.QuitMsg)
+		return ok
+	}
+
+	for _, first := range []string{"q", "ctrl+c"} {
+		t.Run(first, func(t *testing.T) {
+			m := fullModel(t)
+			m.cfg.Modified = true
+			m, cmd := press(m, first)
+			if quits(cmd) || !strings.Contains(m.View(), "unsaved changes") {
+				t.Fatalf("%s with unsaved config edits should ask first:\n%s", first, m.View())
+			}
+			m, cmd = press(m, "j")
+			if quits(cmd) || strings.Contains(m.View(), "unsaved changes") {
+				t.Fatalf("any other key should cancel the question:\n%s", m.View())
+			}
+			m, _ = press(m, first)
+			if _, cmd = press(m, first); !quits(cmd) {
+				t.Fatalf("a second %s should quit", first)
+			}
+		})
+	}
+
+	m := fullModel(t)
+	if _, cmd := press(m, "q"); !quits(cmd) {
+		t.Fatal("q without unsaved edits should quit at once")
+	}
+}
+
+func TestRestorePrompt_MentionsUnsavedConfig(t *testing.T) {
+	m := fullModel(t)
+	m.cfg.Modified = true
+	m, _ = m.navigate(navigateMsg{to: ScreenBackup})
+	m.backupView.promptStep, m.backupView.restoreTarget = stepConfirm, "b.tar.age"
+	if p := m.prompt(); !strings.Contains(p, "Unsaved changes in the config editor") {
+		t.Fatalf("restore prompt = %q", p)
 	}
 }
 

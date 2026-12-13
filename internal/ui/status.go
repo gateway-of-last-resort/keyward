@@ -89,6 +89,9 @@ func (m Model) clearError() Model {
 // prompt returns the active screen's pending confirmation question, if any.
 // Confirmations live in the message area too, next to the hint that answers them.
 func (m Model) prompt() string {
+	if m.quitPending {
+		return "the config has unsaved changes. Quit without saving them?"
+	}
 	switch m.active {
 	case ScreenDetail:
 		return m.keyDetail.confirmPrompt()

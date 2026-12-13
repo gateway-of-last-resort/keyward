@@ -120,7 +120,7 @@ func (m keyListModel) updateNav(msg tea.KeyMsg) (keyListModel, tea.Cmd) {
 		m.importInput.Focus()
 		m.importOff = 0
 	case "q":
-		return m, tea.Quit
+		return m, func() tea.Msg { return quitMsg{} }
 	case "esc":
 		if m.query != "" {
 			m.query = ""

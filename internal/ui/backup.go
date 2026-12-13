@@ -28,6 +28,7 @@ type backupModel struct {
 	offset        int      // first visible row; see scrollOffset
 	confirmDelete bool
 	restoreTarget string // backup path pending restore confirmation (stepConfirm)
+	configUnsaved bool   // the config editor holds edits a restore would drop
 }
 
 type backupStep int
@@ -247,8 +248,12 @@ func (m backupModel) syncScroll() backupModel {
 func (m backupModel) confirmPrompt() string {
 	switch {
 	case m.promptStep == stepConfirm:
-		return fmt.Sprintf("restore from %s? This overwrites files in %s and cannot be undone.",
+		q := fmt.Sprintf("restore from %s? This overwrites files in %s and cannot be undone.",
 			filepath.Base(m.restoreTarget), m.sshDir)
+		if m.configUnsaved {
+			q += " Unsaved changes in the config editor will be lost."
+		}
+		return q
 	case m.promptStep == stepIdle && m.confirmDelete:
 		return "delete backup " + filepath.Base(m.backups[m.cursor]) + "?"
 	}
