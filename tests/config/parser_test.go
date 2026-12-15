@@ -300,6 +300,31 @@ func TestSerialize_EditedLineKeepsFileEOL(t *testing.T) {
 	}
 }
 
+// Removing or moving the last block leaves the blank line before it last. In a
+// CRLF file that line used to end the file with a lone '\r'.
+func TestSerialize_CRLFBlankLineLeftLast(t *testing.T) {
+	const raw = "Host a\r\n    User a\r\n\r\nHost b\r\n    User b\r\n"
+	tests := []struct {
+		name string
+		edit func(c *config.Config)
+		want string
+	}{
+		{"last block removed", func(c *config.Config) { c.Blocks = c.Blocks[:1] }, "Host a\r\n    User a\r\n"},
+		{"blocks swapped", func(c *config.Config) { c.Blocks[0], c.Blocks[1] = c.Blocks[1], c.Blocks[0] },
+			"Host b\r\n    User b\r\n\r\nHost a\r\n    User a\r\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := cfgBytes(t, raw)
+			tt.edit(&c)
+			c.Modified = true
+			if got := string(config.Serialize(&c)); got != tt.want {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 // TestParseBytes_OnlyComments is an edge case: a valid config with no Host blocks.
 func TestParseBytes_OnlyComments(t *testing.T) {
 	raw := `# This file is intentionally empty

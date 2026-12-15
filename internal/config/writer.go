@@ -76,7 +76,13 @@ func serializeFile(global []Token, blocks []Block, original []byte) []byte {
 	// string: trimming cannot tell a content '\r' from a CRLF ending. When edits
 	// leave something else last (a block added or moved to the end), that token
 	// takes the ending instead, so the file keeps ending with a newline.
-	keepFinal := !lastEmpty && (len(original) == 0 || bytes.HasSuffix(original, []byte("\n")))
+	endsInNewline := len(original) == 0 || bytes.HasSuffix(original, []byte("\n"))
+	keepFinal := !lastEmpty && endsInNewline
+	// A blank CRLF line that edits left last stands in for the trailing newline
+	// too, but its own '\r' would then end the file without its '\n'.
+	if lastEmpty && endsInNewline && len(lines) > 0 && lines[len(lines)-1].text == "\r" {
+		lines[len(lines)-1].text = ""
+	}
 	var sb strings.Builder
 	for i, l := range lines {
 		sb.WriteString(l.text)
