@@ -1,6 +1,7 @@
 package audit
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -238,7 +239,19 @@ func checkCertificate(key keys.Key) []AuditResult {
 		return nil
 	}
 	cert, ok := pub.(*ssh.Certificate)
-	if !ok || cert.ValidBefore == ssh.CertTimeInfinity {
+	if !ok {
+		return nil
+	}
+	if certForAnotherKey(key.PublicKeyPath, cert) {
+		return []AuditResult{{
+			KeyPath:  key.IdentityPath(),
+			Severity: Warning,
+			Category: CategoryKey,
+			Message:  "SSH certificate is for another key than " + filepath.Base(certStem(key.PublicKeyPath)),
+			Fix:      "Request a new certificate for this key from your CA (after a rotation the old one no longer fits)",
+		}}
+	}
+	if cert.ValidBefore == ssh.CertTimeInfinity {
 		return nil
 	}
 	// A value past the int64 range is as good as forever.
@@ -262,6 +275,30 @@ func checkCertificate(key keys.Key) []AuditResult {
 		return nil
 	}
 	return []AuditResult{result}
+}
+
+// certStem is the key path a <name>-cert.pub file belongs to.
+func certStem(certPath string) string {
+	return strings.TrimSuffix(certPath, "-cert.pub")
+}
+
+// certForAnotherKey reports whether the key next to a <name>-cert.pub file,
+// read from <name>.pub, is not the one the certificate was issued for. ssh
+// pairs the two by name, so such a certificate is never usable.
+func certForAnotherKey(certPath string, cert *ssh.Certificate) bool {
+	stem := certStem(certPath)
+	if stem == certPath {
+		return false
+	}
+	data, err := os.ReadFile(stem + ".pub")
+	if err != nil {
+		return false
+	}
+	pub, _, _, _, err := ssh.ParseAuthorizedKey(data)
+	if err != nil {
+		return false
+	}
+	return !bytes.Equal(pub.Marshal(), cert.Key.Marshal())
 }
 
 // checkDuplicateKeys reports files that hold the same key. Metadata is stored

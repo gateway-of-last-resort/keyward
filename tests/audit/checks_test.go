@@ -405,9 +405,9 @@ func TestAudit_LinkedThroughPubAndUnrecognizedFiles(t *testing.T) {
 	}
 }
 
-// writeCert signs a user certificate for a fresh key and writes it the way
-// ssh-keygen does, as <name>-cert.pub.
-func writeCert(t *testing.T, dir, name string, validBefore time.Time) {
+// writeCert signs a user certificate for sshPub, or a fresh key when it is
+// nil, and writes it the way ssh-keygen does, as <name>-cert.pub.
+func writeCert(t *testing.T, dir, name string, validBefore time.Time, sshPub ssh.PublicKey) {
 	t.Helper()
 	_, caPriv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -417,13 +417,14 @@ func writeCert(t *testing.T, dir, name string, validBefore time.Time) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pub, _, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sshPub, err := ssh.NewPublicKey(pub)
-	if err != nil {
-		t.Fatal(err)
+	if sshPub == nil {
+		pub, _, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sshPub, err = ssh.NewPublicKey(pub); err != nil {
+			t.Fatal(err)
+		}
 	}
 	cert := &ssh.Certificate{
 		Key: sshPub, CertType: ssh.UserCert, KeyId: "test", ValidPrincipals: []string{"user"},
@@ -451,7 +452,7 @@ func TestAudit_CertificateExpiry(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
-			writeCert(t, dir, "id_ed25519", time.Now().Add(tt.validFor))
+			writeCert(t, dir, "id_ed25519", time.Now().Add(tt.validFor), nil)
 			ks, err := keys.Parse(dir)
 			if err != nil {
 				t.Fatal(err)
@@ -467,6 +468,47 @@ func TestAudit_CertificateExpiry(t *testing.T) {
 			}
 			if _, ok := hasMessage(results, tt.message); !ok || sev != tt.severity {
 				t.Fatalf("want %q at %s, got severity %q in %+v", tt.message, tt.severity, sev, results)
+			}
+		})
+	}
+}
+
+// ssh pairs <name>-cert.pub with <name> by file name, so after a rotation the
+// certificate still sits next to the key but no longer fits it.
+func TestAudit_CertificateForAnotherKey(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		ownKey  bool
+		wantHit bool
+	}{
+		{"issued for the key next to it", true, false},
+		{"issued for another key", false, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if _, err := keys.GenerateKeys(dir, keys.GenerateOptions{
+				Algorithm: keys.AlgorithmEd25519, Filename: "work_key", Passphrase: []byte("pw"),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			var own ssh.PublicKey
+			if tt.ownKey {
+				data, err := os.ReadFile(filepath.Join(dir, "work_key.pub"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if own, _, _, _, err = ssh.ParseAuthorizedKey(data); err != nil {
+					t.Fatal(err)
+				}
+			}
+			writeCert(t, dir, "work_key", time.Now().Add(365*24*time.Hour), own)
+			ks, err := keys.Parse(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sev, hit := hasMessage(audit.Run(ks, nil, dir).Results, "SSH certificate is for another key")
+			if hit != tt.wantHit || hit && sev != audit.Warning {
+				t.Errorf("finding = %v (%s), want %v", hit, sev, tt.wantHit)
 			}
 		})
 	}
