@@ -150,6 +150,19 @@ func TestGenerate_RSA_TooSmall(t *testing.T) {
 	}
 }
 
+// Past the cap RSA generation runs for hours and only ctrl+c stops it.
+func TestGenerate_RSA_TooLarge(t *testing.T) {
+	_, err := keys.GenerateKeys(t.TempDir(), keys.GenerateOptions{
+		Algorithm:  keys.AlgorithmRSA,
+		Filename:   "id_rsa",
+		BitSize:    keys.MaxRSABits + 1,
+		Passphrase: []byte("pass"),
+	})
+	if !errors.Is(err, keys.ErrBitSizeTooLarge) {
+		t.Errorf("err = %v, want ErrBitSizeTooLarge", err)
+	}
+}
+
 func TestGenerate_InvalidAlgorithm(t *testing.T) {
 	dir := t.TempDir()
 	opts := keys.GenerateOptions{

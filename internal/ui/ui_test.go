@@ -1069,19 +1069,24 @@ func TestGenerate_RSABitSizeAndComment(t *testing.T) {
 	}
 }
 
-func TestGenerate_RSABitSizeTooSmall(t *testing.T) { // §7.10
-	m := newGenerateModel(t.TempDir())
-	m = m.toggleCurrent("right") // -> rsa
-	m = genType(m, inFilename+1, "id_small")
-	m = genType(m, inBits+1, "1024")
-	m = genType(m, inPass+1, "secret")
-	m = genType(m, inPassConf+1, "secret")
-	got, cmd := m.submit()
-	if cmd != nil {
-		t.Fatal("a too-small bit size must be refused before generation starts")
-	}
-	if got.formErr == nil || !strings.Contains(got.formErr.Error(), "at least 2048") {
-		t.Fatalf("expected bit-size error; got %v", got.formErr)
+func TestGenerate_RSABitSizeOutOfRange(t *testing.T) { // §7.10
+	for _, tt := range []struct{ bits, want string }{
+		{"1024", "at least 2048"},
+		{"100000", "at most 16384"},
+	} {
+		m := newGenerateModel(t.TempDir())
+		m = m.toggleCurrent("right") // -> rsa
+		m = genType(m, inFilename+1, "id_rsa_x")
+		m = genType(m, inBits+1, tt.bits)
+		m = genType(m, inPass+1, "secret")
+		m = genType(m, inPassConf+1, "secret")
+		got, cmd := m.submit()
+		if cmd != nil {
+			t.Fatalf("%s bits must be refused before generation starts", tt.bits)
+		}
+		if got.formErr == nil || !strings.Contains(got.formErr.Error(), tt.want) {
+			t.Errorf("%s bits: got %v, want %q", tt.bits, got.formErr, tt.want)
+		}
 	}
 }
 

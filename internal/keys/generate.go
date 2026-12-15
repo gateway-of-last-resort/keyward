@@ -17,6 +17,10 @@ import (
 	"github.com/gateway-of-last-resort/keyward/pkg/crypto"
 )
 
+// MaxRSABits is the largest RSA key ssh-keygen makes; past it generation
+// runs for hours with no way to cancel it.
+const MaxRSABits = 16384
+
 var (
 	ErrDirNotFound      = errors.New("target directory not found")
 	ErrReadDirFailed    = errors.New("failed to read key directory")
@@ -24,6 +28,7 @@ var (
 	ErrMissingFilename  = errors.New("missing filename")
 	ErrEmptyPassphrase  = errors.New("empty passphrase")
 	ErrBitSizeTooSmall  = errors.New("bit size must be at least 2048")
+	ErrBitSizeTooLarge  = fmt.Errorf("bit size must be at most %d", MaxRSABits)
 	ErrKeyAlreadyExists = errors.New("key already exists")
 	ErrWriteFailed      = errors.New("failed to write key file")
 	ErrCreateFailed     = errors.New("failed to create key file")
@@ -129,6 +134,9 @@ func GenerateKeys(dir string, opts GenerateOptions) (Key, error) {
 		}
 		if opts.BitSize < 2048 {
 			return Key{}, fmt.Errorf("%w, your input: %d", ErrBitSizeTooSmall, opts.BitSize)
+		}
+		if opts.BitSize > MaxRSABits {
+			return Key{}, fmt.Errorf("%w, your input: %d", ErrBitSizeTooLarge, opts.BitSize)
 		}
 		rsaPriv, err := rsa.GenerateKey(rand.Reader, opts.BitSize)
 		if err != nil {

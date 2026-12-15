@@ -237,6 +237,10 @@ func (m generateModel) submit() (generateModel, tea.Cmd) {
 			m.formErr = fmt.Errorf("bit size must be at least 2048")
 			return m, nil
 		}
+		if n > keys.MaxRSABits {
+			m.formErr = keys.ErrBitSizeTooLarge
+			return m, nil
+		}
 		opts.BitSize = n
 	}
 
