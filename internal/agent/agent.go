@@ -22,6 +22,7 @@ var (
 	// ErrWrongPassphrase means the supplied passphrase did not decrypt the key.
 	ErrWrongPassphrase = errors.New("wrong passphrase")
 	ErrAddFailed       = errors.New("failed to add key to agent")
+	ErrNotPrivateKey   = errors.New("not a recognized private key")
 	ErrListFailed      = errors.New("failed to list agent keys")
 )
 
@@ -56,7 +57,10 @@ func AddKey(a agent.Agent, privPEM, passphrase []byte, comment string) error {
 			return fmt.Errorf("%w: %w", ErrAddFailed, err)
 		}
 	} else if err != nil {
-		return fmt.Errorf("%w: %w", ErrAddFailed, err)
+		if _, _, _, _, pubErr := ssh.ParseAuthorizedKey(privPEM); pubErr == nil {
+			return fmt.Errorf("%w: this is a public key, give its private file", ErrNotPrivateKey)
+		}
+		return ErrNotPrivateKey
 	}
 
 	if err := a.Add(agent.AddedKey{PrivateKey: raw, Comment: comment}); err != nil {

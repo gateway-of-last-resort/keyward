@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/pem"
 	"errors"
+	"strings"
 	"testing"
 
 	"golang.org/x/crypto/ssh"
@@ -91,5 +92,33 @@ func TestAddKey_WrongPassphrase(t *testing.T) {
 	err = kagent.AddKey(xagent.NewKeyring(), pem.EncodeToMemory(block), []byte("wrong"), "enc")
 	if !errors.Is(err, kagent.ErrWrongPassphrase) || err.Error() != "wrong passphrase" {
 		t.Fatalf("err = %v, want exactly %q", err, kagent.ErrWrongPassphrase)
+	}
+}
+
+// A .pub or a file that is no key at all used to fail with ssh's bare
+// "no key found".
+func TestAddKey_NotAPrivateKey(t *testing.T) {
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sshPub, err := ssh.NewPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name string
+		data []byte
+		want string
+	}{
+		{"public key", ssh.MarshalAuthorizedKey(sshPub), "this is a public key"},
+		{"junk", []byte("garbage\n"), "not a recognized private key"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			err := kagent.AddKey(xagent.NewKeyring(), tt.data, nil, "c")
+			if !errors.Is(err, kagent.ErrNotPrivateKey) || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("err = %v, want ErrNotPrivateKey mentioning %q", err, tt.want)
+			}
+		})
 	}
 }
