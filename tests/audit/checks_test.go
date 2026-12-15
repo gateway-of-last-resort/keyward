@@ -378,6 +378,33 @@ func TestAudit_DefaultIdentityNamesAreNotUnlinked(t *testing.T) {
 	}
 }
 
+// The key list's Hosts line and the audit must agree: an IdentityFile naming
+// the .pub links the key (ssh loads the private half next to it), and a file
+// that is not a readable key gets no advice to link it.
+func TestAudit_LinkedThroughPubAndUnrecognizedFiles(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := keys.GenerateKeys(dir, keys.GenerateOptions{
+		Algorithm: keys.AlgorithmEd25519, Filename: "work_key", Passphrase: []byte("pw"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "id_broken"), []byte("garbage"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ks, err := keys.Parse(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := "Host a\n    IdentityFile " + filepath.ToSlash(filepath.Join(dir, "work_key.pub")) + "\n"
+	c := config.ParseBytes("config", []byte(cfg))
+
+	for _, r := range audit.Run(ks, &c, dir).Results {
+		if r.Message == "key not linked to any host" {
+			t.Errorf("%s reported as not linked", r.KeyPath)
+		}
+	}
+}
+
 // writeCert signs a user certificate for a fresh key and writes it the way
 // ssh-keygen does, as <name>-cert.pub.
 func writeCert(t *testing.T, dir, name string, validBefore time.Time) {

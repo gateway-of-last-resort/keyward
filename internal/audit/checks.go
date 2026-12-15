@@ -345,15 +345,20 @@ func newCheckKeyLinkedToHost(allKeys []keys.Key) ConfigCheck {
 
 		for _, path := range identityFiles(cfg) {
 			if expanded, ok := config.ExpandPath(path); ok {
-				linkedPaths[expanded] = true
+				linkedPaths[filepath.Clean(expanded)] = true
 			}
 		}
 
 		var results []AuditResult
 		for _, key := range allKeys {
-			if !key.IsPublicOnly {
+			// A file that is not a readable key and has no .pub (no
+			// fingerprint) is not known to be a key: advice to link it is noise.
+			if !key.IsPublicOnly && key.Fingerprint != "" {
 				path := key.IdentityPath()
-				if !linkedPaths[path] && !keys.IsDefaultIdentity(path) {
+				// ssh takes the private key for an IdentityFile naming the .pub.
+				linked := linkedPaths[filepath.Clean(path)] ||
+					key.PublicKeyPath != "" && linkedPaths[filepath.Clean(key.PublicKeyPath)]
+				if !linked && !keys.IsDefaultIdentity(path) {
 					results = append(results, AuditResult{
 						KeyPath:  path,
 						Severity: Info,
