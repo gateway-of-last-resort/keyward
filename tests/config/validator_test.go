@@ -330,6 +330,31 @@ func TestValidateBlock_QuotesAndTrueFalse(t *testing.T) {
 	}
 }
 
+// Some flags take more words than yes and no; ssh accepts them, so the editor
+// must too.
+func TestValidateParamValue_FlagsWithMoreStates(t *testing.T) {
+	for _, tt := range []struct {
+		key, val string
+		ok       bool
+	}{
+		{"CanonicalizeHostname", "always", true},
+		{"CanonicalizeHostname", `"Always"`, true},
+		{"PubkeyAuthentication", "unbound", true},
+		{"PubkeyAuthentication", "host-bound", true},
+		{"ForwardX11", "true", true},
+		{"CanonicalizeHostname", "unbound", false},
+		{"Compression", "always", false},
+	} {
+		if err := config.ValidateParamValue(tt.key, tt.val); (err == nil) != tt.ok {
+			t.Errorf("%s %s: err %v, want ok=%v", tt.key, tt.val, err, tt.ok)
+		}
+	}
+	err := config.ValidateParamValue("PubkeyAuthentication", "maybe")
+	if err == nil || !strings.Contains(err.Error(), "yes, no, unbound or host-bound") {
+		t.Errorf("error should list the accepted words, got %v", err)
+	}
+}
+
 func TestValidateParamValue_QuotesAndTrueFalse(t *testing.T) {
 	for _, tt := range [][2]string{
 		{"Port", `"2222"`}, {"Compression", "true"}, {"BatchMode", `"false"`},

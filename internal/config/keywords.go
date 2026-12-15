@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -81,6 +82,13 @@ var boolKeys = map[string]struct{}{
 	"tcpkeepalive": {}, "usekeychain": {}, "identitiesonly": {},
 }
 
+// boolExtra lists the words ssh accepts on top of yes and no for some of the
+// boolKeys.
+var boolExtra = map[string][]string{
+	"canonicalizehostname": {"always"},
+	"pubkeyauthentication": {"unbound", "host-bound"},
+}
+
 // ValidateParamValue returns a non-nil error if val is not acceptable for the given SSH keyword.
 // Returns nil for unknown keys or keys with free-form values.
 func ValidateParamValue(key, val string) error {
@@ -104,8 +112,10 @@ func ValidateParamValue(key, val string) error {
 		}
 	}
 	if _, ok := boolKeys[low]; ok {
-		if _, ok := Flag(val); !ok {
-			return fmt.Errorf("%s must be yes or no", key)
+		extra := boolExtra[low]
+		if _, ok := Flag(val); !ok && !slices.Contains(extra, strings.ToLower(Unquote(val))) {
+			words := append([]string{"yes", "no"}, extra...)
+			return fmt.Errorf("%s must be %s or %s", key, strings.Join(words[:len(words)-1], ", "), words[len(words)-1])
 		}
 	}
 	switch low {
