@@ -934,7 +934,7 @@ func screenHint(s Screen) string {
 	case ScreenKeys:
 		return "↑/↓ navigate  ·  enter detail  ·  / search  ·  i import  ·  q quit  ·  " + nav
 	case ScreenAudit:
-		return "↑/↓ navigate  ·  esc  back  · " + nav
+		return "↑/↓ navigate  ·  c  copy path  ·  esc  back  ·  " + nav
 	case ScreenGenerate:
 		return "↑/↓ next field  ·  space toggle  ·  enter confirm  ·  esc cancel  ·  " + nav
 	case ScreenConfig:

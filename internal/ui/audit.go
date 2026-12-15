@@ -2,8 +2,10 @@ package ui
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 
+	"github.com/atotto/clipboard"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
@@ -18,12 +20,11 @@ type auditModel struct {
 	offset        int // first visible finding; see scrollOffset
 }
 
-// listRows is the number of finding rows that fit below the summary.
 // listRows is the number of findings that fit under the grade block (seven
-// rows) with the selected finding's fix line, less the two-row scroll hint
-// when the findings do not all fit.
+// rows) with the selected finding's file and fix lines, less the two-row
+// scroll hint when the findings do not all fit.
 func (m auditModel) listRows() int {
-	rows := m.height - 8
+	rows := m.height - 9
 	if len(m.report.Results) > rows {
 		rows -= 2
 	}
@@ -67,6 +68,18 @@ func (m auditModel) update(msg tea.Msg) (auditModel, tea.Cmd) {
 			if m.cursor < len(m.report.Results)-1 {
 				m.cursor++
 			}
+		case "c":
+			if m.cursor >= len(m.report.Results) {
+				break
+			}
+			path := m.report.Results[m.cursor].KeyPath
+			if path == "" {
+				return m, showStatus(statusNotice, "this finding is not about a file")
+			}
+			if err := clipboard.WriteAll(path); err != nil {
+				return m, func() tea.Msg { return errMsg{fmt.Errorf("cannot copy the path: %w", err)} }
+			}
+			return m, showStatus(statusSuccess, "path copied to clipboard")
 		case "esc":
 			return m, navigate(ScreenKeys)
 		}
@@ -119,18 +132,23 @@ func (m auditModel) view() string {
 		end = len(r.Results)
 	}
 
+	nameW := m.nameWidth()
 	for i := start; i < end; i++ {
 		res := r.Results[i]
 		selected := i == m.cursor
 
-		badge := badgeForSeverity(res.Severity)
-		body := badge + "  " + fitRight(safeDisplay(res.Message), m.width-2-colStat-2)
+		body := badgeForSeverity(res.Severity) + "  "
+		body += dimStyle.Render(pad(fitRight(findingName(res.KeyPath), nameW), nameW)) + "  "
+		body += fitRight(safeDisplay(res.Message), m.width-2-colStat-2-nameW-2)
 		line := "  " + body
 		if selected {
 			line = selectedRow(body)
 		}
 		sb.WriteString(line + "\n")
 
+		if selected && res.KeyPath != "" {
+			sb.WriteString("        " + dimStyle.Render("file: "+fitLeft(safeDisplay(res.KeyPath), m.width-14)) + "\n")
+		}
 		if selected && res.Fix != "" {
 			sb.WriteString("        " + dimStyle.Render(fitRight("fix: "+safeDisplay(res.Fix), m.width-8)) + "\n")
 		}
@@ -145,6 +163,25 @@ func (m auditModel) view() string {
 	}
 
 	return sb.String()
+}
+
+// findingName is the short label of the file a finding is about, "-" for one
+// that is about no file (a missing ssh-agent).
+func findingName(path string) string {
+	if path == "" {
+		return "-"
+	}
+	return safeDisplay(filepath.Base(path))
+}
+
+// nameWidth is the width of the file column: the longest label, capped so the
+// message keeps most of an 80-column row.
+func (m auditModel) nameWidth() int {
+	w := 1
+	for _, res := range m.report.Results {
+		w = max(w, len([]rune(findingName(res.KeyPath))))
+	}
+	return min(w, 16)
 }
 
 func badgeForSeverity(s audit.Severity) string {
