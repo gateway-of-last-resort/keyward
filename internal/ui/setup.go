@@ -10,8 +10,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/gateway-of-last-resort/keyward/internal/app"
 	"github.com/gateway-of-last-resort/keyward/internal/storage"
-	"github.com/gateway-of-last-resort/keyward/pkg/crypto"
 )
 
 // vaultReadyMsg is emitted after a successful master key init or unlock.
@@ -144,18 +144,11 @@ func (m setupModel) submit() (setupModel, tea.Cmd) {
 	vaultDir := m.vaultDir
 	masterKeyPath := m.masterKeyPath
 	initCmd := func() tea.Msg {
-		if err := storage.Init(vaultDir); err != nil {
-			return vaultErrMsg{err}
-		}
-		identity, err := crypto.InitMasterKey(masterKeyPath, pass)
+		v, err := app.InitVault(vaultDir, masterKeyPath, pass)
 		if err != nil {
 			return vaultErrMsg{err}
 		}
-		store, setAside, err := storage.LoadOrSetAside(vaultDir, identity)
-		if err != nil {
-			return vaultErrMsg{err}
-		}
-		return vaultReadyMsg{identity: identity, store: store, setAside: setAside}
+		return vaultReadyMsg{identity: v.Identity, store: v.Store, setAside: v.SetAside}
 	}
 	return m, tea.Batch(m.spinner.Tick, initCmd)
 }
@@ -274,15 +267,11 @@ func (m unlockModel) submit() (unlockModel, tea.Cmd) {
 	vaultDir := m.vaultDir
 	masterKeyPath := m.masterKeyPath
 	unlockCmd := func() tea.Msg {
-		identity, err := crypto.LoadMasterKey(masterKeyPath, pass)
+		v, err := app.UnlockVault(vaultDir, masterKeyPath, pass)
 		if err != nil {
 			return vaultErrMsg{err}
 		}
-		store, setAside, err := storage.LoadOrSetAside(vaultDir, identity)
-		if err != nil {
-			return vaultErrMsg{err}
-		}
-		return vaultReadyMsg{identity: identity, store: store, setAside: setAside}
+		return vaultReadyMsg{identity: v.Identity, store: v.Store, setAside: v.SetAside}
 	}
 	return m, tea.Batch(m.spinner.Tick, unlockCmd)
 }

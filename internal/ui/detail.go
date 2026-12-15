@@ -1,19 +1,17 @@
 package ui
 
 import (
-	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
-	"github.com/atotto/clipboard"
 	"github.com/charmbracelet/bubbles/textarea"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/gateway-of-last-resort/keyward/internal/app"
 	"github.com/gateway-of-last-resort/keyward/internal/audit"
 	"github.com/gateway-of-last-resort/keyward/internal/config"
 	"github.com/gateway-of-last-resort/keyward/internal/keys"
@@ -150,12 +148,8 @@ func (m keyDetailModel) confirmPrompt() string {
 	return what
 }
 
-// canRotate reports whether rotation can run for this key: RotateKey needs a
-// usable private file, and GenerateKeys only produces Ed25519 and RSA, so an
-// ECDSA, DSA or security-key pair would fail every time.
-func (m keyDetailModel) canRotate() bool {
-	return m.key.PrivateKeyPath != "" && keys.Algorithm(m.key.Algorithm).IsValid()
-}
+// canRotate reports whether rotation can run for this key (see app.CanRotate).
+func (m keyDetailModel) canRotate() bool { return app.CanRotate(m.key) }
 
 func (m keyDetailModel) update(msg tea.Msg) (keyDetailModel, tea.Cmd) {
 	switch msg := msg.(type) {
@@ -175,14 +169,11 @@ func (m keyDetailModel) update(msg tea.Msg) (keyDetailModel, tea.Cmd) {
 				m = m.enterEditMode()
 			}
 		case "c":
-			pubPath := m.key.PublicKeyPath
-			if pubPath == "" {
-				pubPath = m.key.PrivateKeyPath + ".pub"
+			k := m.key
+			return m, func() tea.Msg {
+				line, err := app.PublicKeyLine(k)
+				return copyMsg{text: line, what: "public key", err: err}
 			}
-			if err := copyPubKey(pubPath); err != nil {
-				return m, func() tea.Msg { return errMsg{fmt.Errorf("cannot copy the public key: %w", err)} }
-			}
-			return m, showStatus(statusSuccess, "public key copied to clipboard")
 		case "A":
 			// A public-only or unrecognised key has a fingerprint (read off the .pub)
 			// but no usable private key, so the agent has nothing to load.
@@ -450,86 +441,27 @@ func saveMetaCmd(k keys.Key, tags []string, note string) tea.Cmd {
 
 // ── disk commands ─────────────────────────────────────────────────────────────
 
-func copyPubKey(path string) error {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	return clipboard.WriteAll(pubKeyForClipboard(data))
-}
-
-// pubKeyForClipboard is the first line of a .pub file without control
-// characters: pasted into a terminal, an escape sequence in the comment would
-// run there just as it would on screen.
-func pubKeyForClipboard(data []byte) string {
-	line, _, _ := strings.Cut(strings.TrimSpace(string(data)), "\n")
-	return strings.TrimSpace(safeDisplay(line))
-}
-
-// rotateRSAMinBits is the RSA modulus size a rotation clamps up to. A key the
-// audit flags as too small (e.g. 1024-bit) carried its weak BitSize straight into
-// GenerateKeys, which then rejected it, so the very "rotate" fix the audit
-// suggested could not run.
-const rotateRSAMinBits = 4096
-
-// rotateBitSize picks the RSA size for a rotation: it clamps a weak size up to
-// rotateRSAMinBits so a flagged key rotates into a strong one, while preserving an
-// already-strong size. Non-RSA algorithms ignore bit size, so the value passes
-// through untouched.
-func rotateBitSize(algorithm string, oldBits int) int {
-	if keys.Algorithm(algorithm) == keys.AlgorithmRSA && oldBits < rotateRSAMinBits {
-		return rotateRSAMinBits
-	}
-	return oldBits
-}
-
 func rotateKeyCmd(k keys.Key, oldTags []string, oldNote, comment, passphrase string) tea.Cmd {
 	return func() tea.Msg {
-		opts := keys.GenerateOptions{
-			Algorithm:            keys.Algorithm(k.Algorithm),
-			Filename:             filepath.Base(k.PrivateKeyPath),
-			Overwrite:            true,
-			BitSize:              rotateBitSize(k.Algorithm, k.BitSize),
-			Comment:              comment,
-			Passphrase:           []byte(passphrase),
-			AllowEmptyPassphrase: passphrase == "",
-		}
-		newKey, bakPath, err := keys.RotateKey(k, opts)
+		r, err := app.RotateKey(k, comment, passphrase)
 		if err != nil {
 			return errMsg{err}
 		}
 		return keyRotatedMsg{
 			oldPath:        k.PrivateKeyPath,
-			bakPath:        bakPath,
+			bakPath:        r.Backup,
 			oldFingerprint: k.Fingerprint,
 			oldTags:        oldTags,
 			oldNote:        oldNote,
-			newKey:         newKey,
+			newKey:         r.New,
 		}
 	}
 }
 
 func deleteKeyCmd(k keys.Key) tea.Cmd {
 	return func() tea.Msg {
-		// PrivateFilePath, so an unrecognised private file is removed too rather
-		// than left behind. Guard every path against being empty so a public-only
-		// key never turns "" + ".bak" into a stray removal in the working directory.
-		priv := k.PrivateFilePath()
-		if priv != "" {
-			// Abort before touching the .pub: it is what keeps the key visible to
-			// keys.Parse, so a private file we failed to remove must stay findable.
-			if err := os.Remove(priv); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return errMsg{err}
-			}
-			_ = os.Remove(priv + ".bak")
-		}
-		pubPath := k.PublicKeyPath
-		if pubPath == "" && priv != "" {
-			pubPath = priv + ".pub"
-		}
-		if pubPath != "" {
-			_ = os.Remove(pubPath)
-			_ = os.Remove(pubPath + ".bak")
+		if err := app.DeleteKey(k); err != nil {
+			return errMsg{err}
 		}
 		return keyDeletedMsg{path: k.IdentityPath()}
 	}

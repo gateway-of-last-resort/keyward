@@ -7,6 +7,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/gateway-of-last-resort/keyward/internal/app"
 	"github.com/gateway-of-last-resort/keyward/internal/audit"
 	"github.com/gateway-of-last-resort/keyward/internal/keys"
 )
@@ -331,21 +332,7 @@ func fitLeft(s string, n int) string {
 // rewrites the clipboard), so the whole control range goes, C1 included. Tabs
 // become one space rather than vanishing, so words in a comment do not glue
 // together.
-func safeDisplay(s string) string {
-	isControl := func(r rune) bool { return r < 0x20 || (r >= 0x7f && r <= 0x9f) }
-	if !strings.ContainsFunc(s, isControl) {
-		return s
-	}
-	return strings.Map(func(r rune) rune {
-		switch {
-		case r == '\t':
-			return ' '
-		case isControl(r):
-			return -1
-		}
-		return r
-	}, s)
-}
+func safeDisplay(s string) string { return app.StripControl(s) }
 
 // fitRight shortens s to n runes, appending "…" if truncated (keeps the head).
 func fitRight(s string, n int) string {

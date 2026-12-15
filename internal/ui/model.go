@@ -7,20 +7,17 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"filippo.io/age"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	kagent "github.com/gateway-of-last-resort/keyward/internal/agent"
+	"github.com/gateway-of-last-resort/keyward/internal/app"
 	"github.com/gateway-of-last-resort/keyward/internal/audit"
 	"github.com/gateway-of-last-resort/keyward/internal/config"
 	"github.com/gateway-of-last-resort/keyward/internal/keys"
-	"github.com/gateway-of-last-resort/keyward/internal/knownhosts"
 	"github.com/gateway-of-last-resort/keyward/internal/storage"
-	"github.com/gateway-of-last-resort/keyward/pkg/crypto"
 )
 
 // Screen identifies the active TUI screen.
@@ -76,6 +73,9 @@ type Model struct {
 
 	// fingerprints currently loaded in the ssh-agent (empty if none/no agent)
 	agentLoaded map[string]bool
+	agent       app.Agent
+
+	clip app.Clipboard
 
 	// message shown in the area above the hints; statusToken guards the fade
 	// timer so a stale tick can't clear a newer message early.
@@ -84,16 +84,7 @@ type Model struct {
 
 	// saver orders background metadata saves; a pointer so every copy of the
 	// value-typed Model shares it.
-	saver *storeSaver
-}
-
-// storeSaver keeps background saves from landing out of order. Each saveStore
-// Cmd runs on its own goroutine, so a later snapshot can reach the disk first;
-// a save whose generation is older than the last one written is dropped.
-type storeSaver struct {
-	mu      sync.Mutex
-	gen     uint64
-	written uint64
+	saver *app.MetaSaver
 }
 
 // Version is shown in the Settings footer. main sets it to the ldflags-injected
@@ -111,7 +102,7 @@ func New(k []keys.Key, cfg *config.Config, report audit.AuditReport, sshDir, vau
 	var setupView setupModel
 	var unlockView unlockModel
 
-	if !crypto.MasterKeyExists(masterKeyPath) {
+	if !app.VaultExists(masterKeyPath) {
 		initialScreen = ScreenSetup
 		setupView = newSetupModel(vaultDir, masterKeyPath)
 	} else {
@@ -130,7 +121,8 @@ func New(k []keys.Key, cfg *config.Config, report audit.AuditReport, sshDir, vau
 		setupView:     setupView,
 		unlockView:    unlockView,
 		settingsView:  newSettingsModel(masterKeyPath, sshDir, vaultDir),
-		saver:         &storeSaver{},
+		saver:         &app.MetaSaver{},
+		clip:          app.NewClipboard(os.Stderr),
 	}
 	m.keyList = newKeyListModel(k, report.Results, sshDir)
 	return m
@@ -167,7 +159,7 @@ type keyImportedMsg struct{ key keys.Key }
 // importKeyCmd imports the private key at path into sshDir with secure perms.
 func importKeyCmd(sshDir, path string) tea.Cmd {
 	return func() tea.Msg {
-		k, err := keys.ImportKey(sshDir, path, keys.ImportOptions{})
+		k, err := app.ImportKey(sshDir, path, false)
 		if err != nil {
 			return errMsg{err}
 		}
@@ -251,41 +243,52 @@ func (m Model) prevTab() tea.Cmd {
 // Init satisfies tea.Model.
 func (m Model) Init() tea.Cmd { return refreshAgentCmd() }
 
-// agentLoadedMsg carries the fingerprints currently loaded in the ssh-agent.
-type agentLoadedMsg struct{ loaded map[string]bool }
+// agentLoadedMsg carries what the ssh-agent offers and the fingerprints it has.
+type agentLoadedMsg struct{ agent app.Agent }
 
 // agentAddedMsg is emitted after a key is loaded into the ssh-agent.
 type agentAddedMsg struct{}
 
-// refreshAgentCmd queries the ssh-agent for its loaded fingerprints. A missing
+// refreshAgentCmd asks the ssh-agent for its loaded fingerprints. A missing
 // agent is not an error; it just yields an empty set.
 func refreshAgentCmd() tea.Cmd {
-	return func() tea.Msg {
-		loaded, err := kagent.LoadedFingerprints()
-		if err != nil {
-			return agentLoadedMsg{loaded: map[string]bool{}}
-		}
-		return agentLoadedMsg{loaded: loaded}
-	}
+	return func() tea.Msg { return agentLoadedMsg{agent: app.AgentState()} }
 }
 
 // addToAgentCmd loads key into the ssh-agent, decrypting with passphrase if set.
 func addToAgentCmd(key keys.Key, passphrase []byte) tea.Cmd {
 	return func() tea.Msg {
-		defer crypto.ZeroBytes(passphrase)
-		pem, err := os.ReadFile(key.PrivateKeyPath)
-		if err != nil {
-			return errMsg{err}
-		}
-		defer crypto.ZeroBytes(pem)
-		comment := key.Comment
-		if comment == "" {
-			comment = filepath.Base(key.PrivateKeyPath)
-		}
-		if err := kagent.Add(pem, passphrase, comment); err != nil {
+		if err := app.AddToAgent(key, passphrase); err != nil {
 			return errMsg{err}
 		}
 		return agentAddedMsg{}
+	}
+}
+
+// copyMsg asks the root model to put text on the clipboard; what names the
+// text in the result ("public key", "path"). err is set when the text could
+// not be read.
+type copyMsg struct {
+	text, what string
+	err        error
+}
+
+// copyCmd puts text on the clipboard off the event loop.
+func (m Model) copyCmd(msg copyMsg) tea.Cmd {
+	clip := m.clip
+	return func() tea.Msg {
+		if msg.err != nil {
+			return errMsg{fmt.Errorf("cannot copy the %s: %w", msg.what, msg.err)}
+		}
+		kind, err := clip.Copy(msg.text)
+		if err != nil {
+			return errMsg{fmt.Errorf("cannot copy the %s: %w", msg.what, err)}
+		}
+		text := msg.what + " copied to clipboard"
+		if kind == app.ClipboardTerminal {
+			text += " (through the terminal)"
+		}
+		return statusMsg{level: statusSuccess, text: text}
 	}
 }
 
@@ -339,7 +342,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case agentLoadedMsg:
-		m.agentLoaded = msg.loaded
+		m.agent = msg.agent
+		m.agentLoaded = msg.agent.Loaded
 		if m.active == ScreenDetail {
 			m.keyDetail.inAgent = m.agentLoaded[m.keyDetail.key.Fingerprint]
 		}
@@ -348,6 +352,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case agentAddedMsg:
 		m, cmd := m.setStatus(statusSuccess, "added to ssh-agent")
 		return m, tea.Batch(cmd, refreshAgentCmd())
+
+	case copyMsg:
+		return m, m.copyCmd(msg)
 
 	case keyGeneratedMsg:
 		return m.keyGenerated(msg)
@@ -578,7 +585,7 @@ func (m Model) keysReloaded(msg keysReloadedMsg) (Model, tea.Cmd) {
 func (m Model) khForgot(msg khForgotMsg) (Model, tea.Cmd) {
 	cursor, offset := m.knownHosts.cursor, m.knownHosts.offset
 	path := m.knownHosts.path
-	entries, err := knownhosts.Parse(path)
+	entries, err := app.LoadKnownHosts(m.sshDir)
 	if err != nil {
 		return m.setStatus(statusError, err.Error())
 	}
@@ -610,7 +617,7 @@ func (m Model) backupResult(msg backupResultMsg) (Model, tea.Cmd) {
 	// tags and notes stay invisible and the next Save writes the stale store
 	// over them.
 	if m.identity != nil {
-		s, err := storage.Load(m.vaultDir, m.identity)
+		s, err := app.ReloadStore(m.vaultDir, m.identity)
 		if err != nil {
 			// With no store nothing is saved, so the stale copy cannot
 			// overwrite the restored file.
@@ -678,10 +685,9 @@ func (m Model) navigate(msg navigateMsg) (Model, tea.Cmd) {
 	case ScreenConfig:
 		m.cfgEditor = newConfigModel(m.cfg, m.sshDir, storage.ConfigHistoryDir(m.vaultDir))
 	case ScreenKnownHosts:
-		path := filepath.Join(m.sshDir, "known_hosts")
-		entries, err := knownhosts.Parse(path)
+		entries, err := app.LoadKnownHosts(m.sshDir)
 		parseErr = err
-		m.knownHosts = newKnownHostsModel(entries, m.sshDir, path)
+		m.knownHosts = newKnownHostsModel(entries, m.sshDir, app.KnownHostsPath(m.sshDir))
 	case ScreenBackup:
 		m.backupView = newBackupModel(m.sshDir, m.vaultDir, m.identity)
 		m.backupView.configUnsaved = m.cfg != nil && m.cfg.Modified
@@ -988,38 +994,10 @@ func (m Model) saveStore() tea.Cmd {
 	if m.store == nil {
 		return nil
 	}
-	// Snapshot the store's map so the background Save marshals a stable copy. The
-	// main loop may mutate m.store (fast successive metadata edits) while Save is
-	// running, which would otherwise be a concurrent map read/write and crash the
-	// runtime.
-	snapshot := *m.store
-	snapshot.Keys = make(map[string]storage.KeyMetadata, len(m.store.Keys))
-	for k, v := range m.store.Keys {
-		snapshot.Keys[k] = v
-	}
-	identity := m.identity
-	vaultDir := m.vaultDir
-	saver := m.saver
-	var gen uint64
-	if saver != nil {
-		saver.mu.Lock()
-		saver.gen++
-		gen = saver.gen
-		saver.mu.Unlock()
-	}
+	write := m.saver.Save(m.store, m.vaultDir, m.identity)
 	return func() tea.Msg {
-		if saver != nil {
-			saver.mu.Lock()
-			defer saver.mu.Unlock()
-			if gen < saver.written {
-				return nil
-			}
-		}
-		if err := storage.Save(&snapshot, vaultDir, identity); err != nil {
+		if err := write(); err != nil {
 			return errMsg{err}
-		}
-		if saver != nil {
-			saver.written = gen
 		}
 		return nil
 	}
@@ -1030,7 +1008,7 @@ func (m Model) savePrefs() tea.Cmd {
 	vaultDir := m.vaultDir
 	sshDir := m.sshDir
 	return func() tea.Msg {
-		if err := storage.SavePrefs(vaultDir, storage.Prefs{SSHDir: sshDir}); err != nil {
+		if err := app.UpdatePrefs(vaultDir, func(p *storage.Prefs) { p.SSHDir = sshDir }); err != nil {
 			return errMsg{fmt.Errorf("SSH directory not saved for the next start: %w", err)}
 		}
 		return nil
@@ -1047,15 +1025,10 @@ func (m Model) reloadKeys() tea.Cmd {
 // caller can keep the previous state instead of blanking the key list.
 func (m Model) reloadKeysFrom(sshDir string) tea.Cmd {
 	return func() tea.Msg {
-		ks, err := keys.Parse(sshDir)
+		snap, err := app.Load(sshDir)
 		if err != nil {
 			return keysReloadedMsg{sshDir: sshDir, err: err}
 		}
-		var newCfg *config.Config
-		if c, err := config.ParseFile(filepath.Join(sshDir, "config")); err == nil {
-			newCfg = &c
-		}
-		report := audit.Run(ks, newCfg, sshDir)
-		return keysReloadedMsg{sshDir: sshDir, keys: ks, cfg: newCfg, report: report}
+		return keysReloadedMsg{sshDir: sshDir, keys: snap.Keys, cfg: snap.Config, report: snap.Report}
 	}
 }

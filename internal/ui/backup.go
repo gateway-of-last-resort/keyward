@@ -3,13 +3,13 @@ package ui
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
 	"filippo.io/age"
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/gateway-of-last-resort/keyward/internal/app"
 	"github.com/gateway-of-last-resort/keyward/internal/storage"
 )
 
@@ -23,7 +23,7 @@ type backupModel struct {
 
 	promptStep backupStep
 
-	backups       []string // list of existing backup files
+	backups       []string // paths of the existing backup files, newest first
 	cursor        int      // selected backup index
 	offset        int      // first visible row; see scrollOffset
 	confirmDelete bool
@@ -99,7 +99,7 @@ func (m backupModel) updateIdle(msg tea.KeyMsg) (backupModel, tea.Cmd) {
 		return m, m.runBackupDirect("")
 	case "r":
 		if len(m.backups) == 0 {
-			return m, showStatus(statusNotice, "no backups found in "+filepath.Join(m.vaultDir, "backups"))
+			return m, showStatus(statusNotice, "no backups found in "+app.BackupDir(m.vaultDir))
 		}
 		// Restore overwrites files in ~/.ssh irreversibly, so it always asks
 		// to confirm the backup under the cursor first.
@@ -112,8 +112,8 @@ func (m backupModel) updateIdle(msg tea.KeyMsg) (backupModel, tea.Cmd) {
 				m.confirmDelete = true
 			} else {
 				m.confirmDelete = false
-				if err := os.Remove(m.backups[m.cursor]); err != nil {
-					return m, showStatus(statusError, "delete failed: "+err.Error())
+				if err := app.DeleteBackup(m.vaultDir, m.backups[m.cursor]); err != nil {
+					return m, showStatus(statusError, err.Error())
 				}
 				m.backups = listBackups(m.vaultDir)
 				if m.cursor >= len(m.backups) && m.cursor > 0 {
@@ -156,14 +156,14 @@ func (m backupModel) runBackupDirect(restoreFile string) tea.Cmd {
 	vaultDir := m.vaultDir
 	return func() tea.Msg {
 		if restoreFile == "" {
-			res, err := storage.CreateBackup(sshDir, vaultDir, identity)
+			res, err := app.CreateBackup(sshDir, vaultDir, identity)
 			if err != nil {
-				return backupResultMsg{err: fmt.Errorf("backup failed: %w", err)}
+				return backupResultMsg{err: err}
 			}
 			return backupResultMsg{msg: backupSavedMsg(res)}
 		}
-		if err := storage.RestoreBackup(restoreFile, sshDir, vaultDir, identity); err != nil {
-			return backupResultMsg{err: fmt.Errorf("restore failed: %w", err)}
+		if err := app.RestoreBackup(restoreFile, sshDir, vaultDir, identity); err != nil {
+			return backupResultMsg{err: err}
 		}
 		return backupResultMsg{msg: "restored from " + filepath.Base(restoreFile), restored: true}
 	}
@@ -260,19 +260,11 @@ func (m backupModel) confirmPrompt() string {
 	return ""
 }
 
-// listBackups returns .tar.age files in vaultDir/backups, newest first.
+// listBackups returns the paths of the vault's backups, newest first.
 func listBackups(vaultDir string) []string {
-	dir := filepath.Join(vaultDir, "backups")
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
-	}
 	var out []string
-	for i := len(entries) - 1; i >= 0; i-- {
-		e := entries[i]
-		if storage.IsBackupFile(e) {
-			out = append(out, filepath.Join(dir, e.Name()))
-		}
+	for _, b := range app.ListBackups(vaultDir) {
+		out = append(out, b.Path)
 	}
 	return out
 }

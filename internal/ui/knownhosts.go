@@ -8,6 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/gateway-of-last-resort/keyward/internal/app"
 	"github.com/gateway-of-last-resort/keyward/internal/knownhosts"
 )
 
@@ -39,7 +40,7 @@ type khForgotMsg struct {
 func forgetHostCmd(path string, e knownhosts.Entry) tea.Cmd {
 	host := khHostLabel(e)
 	return func() tea.Msg {
-		err := knownhosts.Forget(path, e.LineNum, e.Raw)
+		err := app.ForgetHost(path, e)
 		if errors.Is(err, knownhosts.ErrEntryChanged) {
 			return khForgotMsg{host: host, err: err}
 		}

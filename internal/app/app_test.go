@@ -1,0 +1,331 @@
+package app
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/gateway-of-last-resort/keyward/internal/config"
+	"github.com/gateway-of-last-resort/keyward/internal/keys"
+	"github.com/gateway-of-last-resort/keyward/internal/storage"
+	"github.com/gateway-of-last-resort/keyward/pkg/crypto"
+)
+
+// A key the audit flags as too small must rotate into a strong one: the size
+// is raised to 4096 for RSA (an already-strong size is kept) and ignored for
+// other algorithms.
+func TestRotateBitSize_ClampsWeakRSA(t *testing.T) {
+	cases := []struct {
+		algo string
+		in   int
+		want int
+	}{
+		{"ssh-rsa", 1024, 4096},
+		{"ssh-rsa", 2048, 4096},
+		{"ssh-rsa", 4096, 4096},
+		{"ssh-rsa", 8192, 8192},
+		{"ssh-ed25519", 256, 256},
+	}
+	for _, c := range cases {
+		if got := RotateBitSize(c.algo, c.in); got != c.want {
+			t.Errorf("RotateBitSize(%q, %d) = %d, want %d", c.algo, c.in, got, c.want)
+		}
+	}
+}
+
+// The copied line goes into a terminal, where an escape sequence in the
+// comment would run just as it would on screen.
+func TestPublicKeyText(t *testing.T) {
+	in := "ssh-ed25519 AAAA key\x1b]52;c;cHduZWQ=\x07@host\r\nsecond line\n"
+	if got := PublicKeyText([]byte(in)); got != "ssh-ed25519 AAAA key]52;c;cHduZWQ=@host" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func newVault(t *testing.T) (string, Vault) {
+	t.Helper()
+	vaultDir := filepath.Join(t.TempDir(), ".keyward")
+	v, err := InitVault(vaultDir, filepath.Join(vaultDir, "master.key"), "pw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return vaultDir, v
+}
+
+// The background save writes the snapshot taken when Save was called, so an
+// edit made while it runs can neither race its map read nor land early.
+func TestMetaSaver_SavesTheSnapshot(t *testing.T) {
+	vaultDir, v := newVault(t)
+	st := storage.Store{Keys: map[string]storage.KeyMetadata{}}
+	if err := storage.Put(&st, storage.KeyMetadata{Fingerprint: "SHA256:x", Note: "snapshot"}); err != nil {
+		t.Fatal(err)
+	}
+	write := (&MetaSaver{}).Save(&st, vaultDir, v.Identity)
+	delete(st.Keys, "SHA256:x")
+	st.Keys["SHA256:y"] = storage.KeyMetadata{Fingerprint: "SHA256:y"}
+	if err := write(); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded, err := ReloadStore(vaultDir, v.Identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := storage.Get(loaded, "SHA256:x"); err != nil {
+		t.Error("the snapshot's entry SHA256:x was not saved")
+	}
+	if _, err := storage.Get(loaded, "SHA256:y"); err == nil {
+		t.Error("SHA256:y, added after the snapshot, must not be saved")
+	}
+}
+
+// Saves run on separate goroutines, so a newer snapshot can reach the disk
+// first; the older one must then be dropped. A nil saver still saves.
+func TestMetaSaver_DropsStaleSnapshot(t *testing.T) {
+	vaultDir, v := newVault(t)
+	st := storage.Store{Keys: map[string]storage.KeyMetadata{}}
+	ms := &MetaSaver{}
+
+	st.Keys["SHA256:x"] = storage.KeyMetadata{Fingerprint: "SHA256:x", Note: "old"}
+	older := ms.Save(&st, vaultDir, v.Identity)
+	st.Keys["SHA256:x"] = storage.KeyMetadata{Fingerprint: "SHA256:x", Note: "new"}
+	newer := ms.Save(&st, vaultDir, v.Identity)
+	if err := newer(); err != nil {
+		t.Fatal(err)
+	}
+	if err := older(); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := ReloadStore(vaultDir, v.Identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := loaded.Keys["SHA256:x"].Note; got != "new" {
+		t.Fatalf("note on disk = %q, want the newer snapshot %q", got, "new")
+	}
+
+	var none *MetaSaver
+	st.Keys["SHA256:x"] = storage.KeyMetadata{Fingerprint: "SHA256:x", Note: "unordered"}
+	if err := none.Save(&st, vaultDir, v.Identity)(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUnlockVault_WrongPassword(t *testing.T) {
+	vaultDir, _ := newVault(t)
+	if _, err := UnlockVault(vaultDir, filepath.Join(vaultDir, "master.key"), "nope"); !errors.Is(err, crypto.ErrWrongPassword) {
+		t.Fatalf("err = %v, want ErrWrongPassword", err)
+	}
+}
+
+// Failures a form can point at come back as a FieldError naming the field.
+func TestFieldErrors(t *testing.T) {
+	vaultDir, _ := newVault(t)
+	sshDir := t.TempDir()
+	gen := func(name string) error {
+		_, err := GenerateKey(sshDir, keys.GenerateOptions{
+			Algorithm: keys.AlgorithmEd25519, Filename: name, AllowEmptyPassphrase: true,
+		})
+		return err
+	}
+	if err := gen("id_a"); err != nil {
+		t.Fatal(err)
+	}
+	_, missingDir := GenerateKey(filepath.Join(sshDir, "nope"), keys.GenerateOptions{
+		Algorithm: keys.AlgorithmEd25519, Filename: "x", AllowEmptyPassphrase: true,
+	})
+	_, missingSrc := ImportKey(sshDir, filepath.Join(sshDir, "absent"), false)
+	_, emptyDir := ResolveSSHDir("  ")
+	_, fileDir := ResolveSSHDir(filepath.Join(sshDir, "id_a"))
+
+	cases := []struct {
+		name string
+		err  error
+		want Field
+	}{
+		{"generate over an existing key", gen("id_a"), FieldFilename},
+		{"generate into a missing dir", missingDir, FieldDirectory},
+		{"import a missing file", missingSrc, FieldPath},
+		{"wrong current password", ChangePassword(filepath.Join(vaultDir, "master.key"), "bad", "new"), FieldCurrentPassword},
+		{"empty ssh dir", emptyDir, FieldSSHDir},
+		{"ssh dir that is a file", fileDir, FieldSSHDir},
+	}
+	for _, c := range cases {
+		got, ok := FieldOf(c.err)
+		if !ok || got != c.want {
+			t.Errorf("%s: field = %q (%v), want %q; err = %v", c.name, got, ok, c.want, c.err)
+		}
+	}
+	if _, ok := FieldOf(errors.New("plain")); ok {
+		t.Error("a plain error has no field")
+	}
+}
+
+func TestResolveSSHDir(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	if err := os.Mkdir(filepath.Join(home, "dot"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ResolveSSHDir(" ~/dot ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != filepath.Join(home, "dot") {
+		t.Errorf("got %q, want the expanded absolute path", got)
+	}
+	if _, err := ResolveSSHDir(filepath.Join(home, "missing")); err == nil {
+		t.Error("a missing directory must be refused")
+	}
+}
+
+// The cache answers a repeated path without touching the disk again, which is
+// the point of validating on every key press.
+func TestStatCache(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "id_x")
+	c := &StatCache{}
+	if _, err := c.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("err = %v, want not-exist", err)
+	}
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Stat(path); !os.IsNotExist(err) {
+		t.Error("a cached answer must not change until the cache is dropped")
+	}
+	if _, err := (&StatCache{}).Stat(path); err != nil {
+		t.Errorf("a new cache reads the disk again: %v", err)
+	}
+
+	cfg := &config.Config{Blocks: []config.Block{{Pattern: "a", Tokens: []config.Token{
+		{Type: config.HOST, Key: "Host", Value: "a"},
+		{Type: config.PARAM, Key: "IdentityFile", Value: filepath.Join(dir, "gone")},
+	}}}}
+	if got := ValidateConfig(cfg, &StatCache{}); len(got) != 1 || !strings.Contains(got[0].Message, "does not exist") {
+		t.Errorf("ValidateConfig = %+v, want the missing IdentityFile", got)
+	}
+	if ValidateConfig(nil, nil) != nil {
+		t.Error("no config, no findings")
+	}
+}
+
+func TestBackups_ListAndDelete(t *testing.T) {
+	vaultDir := t.TempDir()
+	dir := BackupDir(vaultDir)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"2026-01-01_10-00-00.tar.age", "2026-02-01_10-00-00.tar.age", "notes.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// An empty archive is a placeholder an interrupted backup left.
+	if err := os.WriteFile(filepath.Join(dir, "2026-03-01_10-00-00.tar.age"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	got := ListBackups(vaultDir)
+	if len(got) != 2 || got[0].Name != "2026-02-01_10-00-00.tar.age" || got[0].Size != 1 || got[0].Time.IsZero() {
+		t.Fatalf("ListBackups = %+v, want the two archives newest first", got)
+	}
+
+	outside := filepath.Join(t.TempDir(), "x.tar.age")
+	if err := os.WriteFile(outside, []byte("x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := DeleteBackup(vaultDir, outside); !errors.Is(err, errNotABackup) {
+		t.Errorf("deleting outside the backup dir: err = %v", err)
+	}
+	if err := DeleteBackup(vaultDir, filepath.Join(dir, "notes.txt")); !errors.Is(err, errNotABackup) {
+		t.Errorf("deleting a non-archive: err = %v", err)
+	}
+	if err := DeleteBackup(vaultDir, got[0].Path); err != nil {
+		t.Fatal(err)
+	}
+	if len(ListBackups(vaultDir)) != 1 {
+		t.Error("the deleted backup is still listed")
+	}
+}
+
+func TestRemoveLeftover_OnlyWorkingFiles(t *testing.T) {
+	sshDir := t.TempDir()
+	for _, name := range []string{"id_x.rotate-tmp", "config.pre-restore", "id_x"} {
+		if err := os.WriteFile(filepath.Join(sshDir, name), []byte("x"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"id_x.rotate-tmp", "config.pre-restore"} {
+		if err := RemoveLeftover(sshDir, filepath.Join(sshDir, name)); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if err := RemoveLeftover(sshDir, filepath.Join(sshDir, "id_x")); !errors.Is(err, errNotLeftover) {
+		t.Errorf("a key must not be removed as a leftover: err = %v", err)
+	}
+	other := t.TempDir()
+	if err := RemoveLeftover(sshDir, filepath.Join(other, "id_x.rotate-tmp")); !errors.Is(err, errNotLeftover) {
+		t.Errorf("a file outside the ssh dir must be refused: err = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(sshDir, "id_x")); err != nil {
+		t.Error("the key was removed")
+	}
+}
+
+func TestUpdatePrefs_KeepsOtherFields(t *testing.T) {
+	vaultDir := t.TempDir()
+	if err := UpdatePrefs(vaultDir, func(p *storage.Prefs) { p.SSHDir = "/a" }); err != nil {
+		t.Fatal(err)
+	}
+	if err := UpdatePrefs(vaultDir, func(p *storage.Prefs) {}); err != nil {
+		t.Fatal(err)
+	}
+	if got := storage.LoadPrefs(vaultDir).SSHDir; got != "/a" {
+		t.Errorf("SSHDir = %q after an unrelated update", got)
+	}
+}
+
+// Without a system clipboard the text goes to the terminal as OSC 52; with
+// neither there is a clear error instead of a silent no-op.
+func TestClipboard_TerminalFallback(t *testing.T) {
+	var out bytes.Buffer
+	kind, err := Clipboard{term: &out}.Copy("ssh-ed25519 AAAA")
+	if err != nil || kind != ClipboardTerminal {
+		t.Fatalf("Copy = %v, %v", kind, err)
+	}
+	if !strings.HasPrefix(out.String(), "\x1b]52;c;") {
+		t.Errorf("wrote %q, want an OSC 52 sequence", out.String())
+	}
+	if _, err := (Clipboard{}).Copy("x"); !errors.Is(err, ErrNoClipboard) {
+		t.Errorf("no clipboard: err = %v", err)
+	}
+	if (Clipboard{}).Kind() != ClipboardNone || (Clipboard{term: &out}).Kind() != ClipboardTerminal {
+		t.Error("Kind does not match what Copy would do")
+	}
+	if NewClipboard(&out).term != nil {
+		t.Error("a writer that is not a terminal must not get OSC 52")
+	}
+}
+
+func TestLoad(t *testing.T) {
+	sshDir := t.TempDir()
+	if _, err := GenerateKey(sshDir, keys.GenerateOptions{
+		Algorithm: keys.AlgorithmEd25519, Filename: "id_ed25519", AllowEmptyPassphrase: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := Load(sshDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.Keys) != 1 || snap.Config != nil || snap.Report.Grade == "" {
+		t.Errorf("Load = %d keys, config %v, grade %q", len(snap.Keys), snap.Config, snap.Report.Grade)
+	}
+	if _, err := Load(filepath.Join(sshDir, "missing")); err == nil {
+		t.Error("a missing key directory is an error, so the caller keeps its state")
+	}
+}

@@ -10,28 +10,6 @@ import (
 	"github.com/gateway-of-last-resort/keyward/internal/storage"
 )
 
-// TestRotateBitSize_ClampsWeakRSA covers the fix that lets an audit-flagged weak
-// RSA key actually rotate: the size is clamped up to 4096 for RSA (preserving an
-// already-strong size), and ignored for other algorithms.
-func TestRotateBitSize_ClampsWeakRSA(t *testing.T) {
-	cases := []struct {
-		algo string
-		in   int
-		want int
-	}{
-		{"ssh-rsa", 1024, 4096},
-		{"ssh-rsa", 2048, 4096},
-		{"ssh-rsa", 4096, 4096},
-		{"ssh-rsa", 8192, 8192},
-		{"ssh-ed25519", 256, 256},
-	}
-	for _, c := range cases {
-		if got := rotateBitSize(c.algo, c.in); got != c.want {
-			t.Errorf("rotateBitSize(%q, %d) = %d, want %d", c.algo, c.in, got, c.want)
-		}
-	}
-}
-
 // TestDeleteKey_PublicOnly deletes a public-only key (empty private path): the
 // public file is removed, and the emitted keyDeletedMsg carries the public path
 // as identity rather than an empty string.
@@ -362,14 +340,5 @@ func TestDetail_AddToAgentAlreadyLoaded(t *testing.T) {
 	kd, cmd := kd.update(k("A"))
 	if kd.addingAgent || cmd != nil {
 		t.Fatal("'A' on an already-loaded key should do nothing")
-	}
-}
-
-// The copied line goes into a terminal, where an escape sequence in the
-// comment would run just as it would on screen.
-func TestPubKeyForClipboard(t *testing.T) {
-	in := "ssh-ed25519 AAAA key\x1b]52;c;cHduZWQ=\x07@host\r\n"
-	if got := pubKeyForClipboard([]byte(in)); got != "ssh-ed25519 AAAA key]52;c;cHduZWQ=@host" {
-		t.Errorf("got %q", got)
 	}
 }

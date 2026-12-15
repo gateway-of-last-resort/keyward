@@ -3,7 +3,6 @@ package ui
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -11,8 +10,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/gateway-of-last-resort/keyward/internal/app"
 	"github.com/gateway-of-last-resort/keyward/internal/config"
-	"github.com/gateway-of-last-resort/keyward/internal/fsutil"
 )
 
 // configModel renders the SSH config editor.
@@ -56,8 +55,10 @@ type configModel struct {
 	// second "s" then writes over it.
 	confirmOverwrite bool
 
-	// issues are the validator's findings for the config as it stands now.
+	// issues are the validator's findings for the config as it stands now;
+	// stats answers their file checks until the config is reloaded.
 	issues []config.ValidationResult
+	stats  *app.StatCache
 
 	// Host filter (left pane): filterInput is open while filtering; filter is
 	// the query in effect and stays after enter.
@@ -112,16 +113,14 @@ func newConfigModel(cfg *config.Config, sshDir, historyDir string) configModel {
 		renameInput:    rename,
 		addParamInputs: [2]textinput.Model{addKey, addVal},
 		filterInput:    filter,
+		stats:          &app.StatCache{},
 	}
 	return m.validated()
 }
 
 // validated refreshes the validator findings for the current config.
 func (m configModel) validated() configModel {
-	m.issues = nil
-	if m.cfg != nil {
-		m.issues = config.ValidateConfig(m.cfg)
-	}
+	m.issues = app.ValidateConfig(m.cfg, m.stats)
 	return m
 }
 
@@ -436,12 +435,10 @@ func (m configModel) handle(msg tea.Msg) (configModel, tea.Cmd) {
 			}
 		case "s":
 			if m.cfg.Modified {
-				save := config.Save
 				if overwriteAsked {
-					save = config.Overwrite
 					m.confirmOverwrite = false
 				}
-				err := save(m.cfg, m.historyDir)
+				err := app.SaveConfig(m.cfg, m.historyDir, overwriteAsked)
 				switch {
 				case errors.Is(err, config.ErrChangedOnDisk):
 					m.confirmOverwrite = true
@@ -791,17 +788,11 @@ func (m configModel) issueSummary() string {
 
 func (m configModel) createConfig() (configModel, tea.Cmd) {
 	cfgPath := filepath.Join(m.sshDir, "config")
-	if err := os.MkdirAll(m.sshDir, 0700); err != nil {
-		return m, showStatus(statusError, "cannot create the config: "+err.Error())
-	}
-	if err := fsutil.WriteAtomic(cfgPath, []byte(""), 0600); err != nil {
-		return m, showStatus(statusError, "cannot create the config: "+err.Error())
-	}
-	c, err := config.ParseFile(cfgPath)
+	c, err := app.CreateConfig(m.sshDir)
 	if err != nil {
-		return m, showStatus(statusError, "cannot read the new config: "+err.Error())
+		return m, showStatus(statusError, "cannot create the config: "+err.Error())
 	}
-	m.cfg = &c
+	m.cfg = c
 	created := m.cfg
 	return m, tea.Batch(
 		func() tea.Msg { return configCreatedMsg{cfg: created} },
@@ -868,6 +859,7 @@ func (m configModel) syncScroll() configModel {
 // selection and status line, clamping the cursors to the new config.
 func (m configModel) withConfig(cfg *config.Config) configModel {
 	m.cfg = cfg
+	m.stats = &app.StatCache{}
 	if cfg == nil || len(cfg.Blocks) == 0 {
 		m.blockCursor, m.paramCursor, m.paneRight = 0, 0, false
 		return m.validated()

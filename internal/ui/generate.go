@@ -11,6 +11,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/gateway-of-last-resort/keyward/internal/app"
 	"github.com/gateway-of-last-resort/keyward/internal/keys"
 )
 
@@ -205,7 +206,7 @@ func (m generateModel) submit() (generateModel, tea.Cmd) {
 	if dir == "" {
 		dir = m.sshDir
 	}
-	dir, err := absUserPath(dir)
+	dir, err := app.AbsPath(dir)
 	if err != nil {
 		m.formErr = err
 		return m, nil
@@ -252,7 +253,7 @@ func (m generateModel) submit() (generateModel, tea.Cmd) {
 		m.inputs[i].Blur()
 	}
 	genCmd := func() tea.Msg {
-		k, err := keys.GenerateKeys(dir, opts)
+		k, err := app.GenerateKey(dir, opts)
 		return generateResultMsg{key: k, err: err}
 	}
 	return m, tea.Batch(m.spinner.Tick, genCmd)
@@ -345,7 +346,7 @@ func (m generateModel) view() string {
 	if dir == "" {
 		dir = m.sshDir
 	}
-	if abs, err := absUserPath(dir); err == nil {
+	if abs, err := app.AbsPath(dir); err == nil {
 		dir = abs
 	}
 	filename := m.inputs[inFilename].Value()

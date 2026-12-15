@@ -3,7 +3,6 @@ package ui
 import (
 	"errors"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -11,8 +10,6 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/gateway-of-last-resort/keyward/internal/keys"
-	"github.com/gateway-of-last-resort/keyward/internal/storage"
-	"github.com/gateway-of-last-resort/keyward/pkg/crypto"
 )
 
 func TestNav_TabCyclesForward(t *testing.T) {
@@ -71,78 +68,6 @@ func TestFullProgram_DrillIntoDetailAndBack(t *testing.T) {
 	m, _ = sendRoot(t, m, "esc")
 	if m.active != ScreenKeys {
 		t.Fatalf("esc from Detail should return to Keys, active = %v", m.active)
-	}
-}
-
-// TestSaveStore_SnapshotsBeforeSave proves the background save marshals a snapshot:
-// mutating the live store after saveStore() is called must not change what lands
-// on disk, so a concurrent metadata edit cannot race the Save's map read.
-func TestSaveStore_SnapshotsBeforeSave(t *testing.T) {
-	dir := t.TempDir()
-	vaultDir := filepath.Join(dir, ".keyward")
-	if err := storage.Init(vaultDir); err != nil {
-		t.Fatal(err)
-	}
-	id, err := crypto.InitMasterKey(filepath.Join(vaultDir, "master.key"), "pw")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	st := storage.Store{Keys: map[string]storage.KeyMetadata{}}
-	if err := storage.Put(&st, storage.KeyMetadata{Fingerprint: "SHA256:x", Note: "snapshot"}); err != nil {
-		t.Fatal(err)
-	}
-	m := Model{store: &st, identity: id, vaultDir: vaultDir}
-
-	cmd := m.saveStore()
-	// Mutate the live store after the snapshot is taken but before the save runs.
-	delete(st.Keys, "SHA256:x")
-	st.Keys["SHA256:y"] = storage.KeyMetadata{Fingerprint: "SHA256:y"}
-
-	runCmd(cmd)
-
-	loaded, err := storage.Load(vaultDir, id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := storage.Get(loaded, "SHA256:x"); err != nil {
-		t.Error("snapshot should have saved the pre-mutation entry SHA256:x")
-	}
-	if _, err := storage.Get(loaded, "SHA256:y"); err == nil {
-		t.Error("post-snapshot mutation SHA256:y must not appear in the saved store")
-	}
-}
-
-// Background saves run on separate goroutines, so a newer snapshot can reach the
-// disk before an older one. The older save must then be dropped instead of
-// overwriting the newer metadata.
-func TestSaveStore_StaleSnapshotDropped(t *testing.T) {
-	vaultDir := filepath.Join(t.TempDir(), ".keyward")
-	if err := storage.Init(vaultDir); err != nil {
-		t.Fatal(err)
-	}
-	id, err := crypto.InitMasterKey(filepath.Join(vaultDir, "master.key"), "pw")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	st := storage.Store{Keys: map[string]storage.KeyMetadata{}}
-	m := Model{store: &st, identity: id, vaultDir: vaultDir, saver: &storeSaver{}}
-
-	st.Keys["SHA256:x"] = storage.KeyMetadata{Fingerprint: "SHA256:x", Note: "old"}
-	older := m.saveStore()
-	st.Keys["SHA256:x"] = storage.KeyMetadata{Fingerprint: "SHA256:x", Note: "new"}
-	newer := m.saveStore()
-
-	runCmd(newer)
-	runCmd(older)
-
-	loaded, err := storage.Load(vaultDir, id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := loaded.Keys["SHA256:x"].Note; got != "new" {
-		t.Fatalf("note on disk = %q, want the newer snapshot %q", got, "new")
 	}
 }
 

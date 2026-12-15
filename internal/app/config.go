@@ -1,0 +1,78 @@
+package app
+
+import (
+	"os"
+	"path/filepath"
+	"sync"
+
+	"github.com/gateway-of-last-resort/keyward/internal/config"
+	"github.com/gateway-of-last-resort/keyward/internal/fsutil"
+)
+
+// CreateConfig writes an empty config in sshDir (creating the directory) and
+// returns it parsed.
+func CreateConfig(sshDir string) (*config.Config, error) {
+	path := filepath.Join(sshDir, "config")
+	if err := os.MkdirAll(sshDir, 0700); err != nil {
+		return nil, err
+	}
+	if err := fsutil.WriteAtomic(path, []byte(""), 0600); err != nil {
+		return nil, err
+	}
+	c, err := config.ParseFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
+// SaveConfig writes cfg, keeping a history copy in historyDir. Unless
+// overwrite is set it refuses a file changed on disk since it was loaded
+// (config.ErrChangedOnDisk); a save that worked but could not prune old
+// history copies returns config.ErrPruneFailed.
+func SaveConfig(cfg *config.Config, historyDir string, overwrite bool) error {
+	if overwrite {
+		return config.Overwrite(cfg, historyDir)
+	}
+	return config.Save(cfg, historyDir)
+}
+
+// StatCache answers the validator's file checks from memory, so validating on
+// every key press does not stat every IdentityFile each time. Drop it (make a
+// new one) whenever the files may have changed: after a reload.
+type StatCache struct {
+	mu sync.Mutex
+	m  map[string]statResult
+}
+
+type statResult struct {
+	info os.FileInfo
+	err  error
+}
+
+// Stat is os.Stat, cached per path.
+func (c *StatCache) Stat(path string) (os.FileInfo, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if r, ok := c.m[path]; ok {
+		return r.info, r.err
+	}
+	info, err := os.Stat(path)
+	if c.m == nil {
+		c.m = map[string]statResult{}
+	}
+	c.m[path] = statResult{info, err}
+	return info, err
+}
+
+// ValidateConfig is config.ValidateConfig with the file checks answered by
+// cache; a nil cache stats the disk.
+func ValidateConfig(cfg *config.Config, cache *StatCache) []config.ValidationResult {
+	if cfg == nil {
+		return nil
+	}
+	if cache == nil {
+		return config.ValidateConfig(cfg)
+	}
+	return config.ValidateConfigStat(cfg, cache.Stat)
+}

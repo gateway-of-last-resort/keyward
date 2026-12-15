@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/atotto/clipboard"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
@@ -76,10 +75,7 @@ func (m auditModel) update(msg tea.Msg) (auditModel, tea.Cmd) {
 			if path == "" {
 				return m, showStatus(statusNotice, "this finding is not about a file")
 			}
-			if err := clipboard.WriteAll(path); err != nil {
-				return m, func() tea.Msg { return errMsg{fmt.Errorf("cannot copy the path: %w", err)} }
-			}
-			return m, showStatus(statusSuccess, "path copied to clipboard")
+			return m, func() tea.Msg { return copyMsg{text: path, what: "path"} }
 		case "esc":
 			return m, navigate(ScreenKeys)
 		}

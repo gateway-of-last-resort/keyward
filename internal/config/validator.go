@@ -14,8 +14,16 @@ var accumulatingKeys = map[string]struct{}{
 	"dynamicforward": {}, "sendenv": {}, "setenv": {}, "include": {}, "permitremoteopen": {},
 }
 
+// StatFunc reports on a file the way os.Stat does. The validator takes one so a
+// caller re-validating on every key press can answer from a cache.
+type StatFunc func(path string) (os.FileInfo, error)
+
 // ValidateBlock checks a single block for common misconfigurations.
 func ValidateBlock(b *Block) []ValidationResult {
+	return validateBlock(b, os.Stat)
+}
+
+func validateBlock(b *Block, stat StatFunc) []ValidationResult {
 	var results []ValidationResult
 	add := func(p ParamResult, field, message string, level ValidationLevel) {
 		results = append(results, ValidationResult{
@@ -46,11 +54,11 @@ func ValidateBlock(b *Block) []ValidationResult {
 		if !ok {
 			continue
 		}
-		stat, err := os.Stat(path)
+		info, err := stat(path)
 		switch {
 		case os.IsNotExist(err):
 			add(file, "IdentityFile", "IdentityFile does not exist", LevelWarning)
-		case err == nil && privateKeyTooOpen(path, stat.Mode().Perm()):
+		case err == nil && privateKeyTooOpen(path, info.Mode().Perm()):
 			add(file, "IdentityFile", "IdentityFile is accessible by group/others", LevelWarning)
 		}
 	}
@@ -120,7 +128,13 @@ func DisablesHostKeyChecking(value string) bool {
 // the first value it obtains for a keyword, so what an earlier scope sets for
 // every host silently wins over a later block.
 func ValidateConfig(c *Config) []ValidationResult {
-	results := ValidateBlock(&c.Global)
+	return ValidateConfigStat(c, os.Stat)
+}
+
+// ValidateConfigStat is ValidateConfig with the IdentityFile checks answered
+// by stat.
+func ValidateConfigStat(c *Config, stat StatFunc) []ValidationResult {
+	results := validateBlock(&c.Global, stat)
 
 	global := map[string]bool{}
 	for i, token := range c.Global.Tokens {
@@ -197,7 +211,7 @@ func ValidateConfig(c *Config) []ValidationResult {
 				}
 			}
 		}
-		results = append(results, ValidateBlock(b)...)
+		results = append(results, validateBlock(b, stat)...)
 	}
 	return results
 }

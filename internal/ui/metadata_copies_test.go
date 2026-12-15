@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gateway-of-last-resort/keyward/internal/app"
 	"github.com/gateway-of-last-resort/keyward/internal/keys"
 	"github.com/gateway-of-last-resort/keyward/internal/storage"
 )
@@ -22,7 +23,7 @@ func TestMetadataSurvivesWhileACopyRemains(t *testing.T) {
 		store := storage.Store{Keys: map[string]storage.KeyMetadata{
 			fp: {Fingerprint: fp, Tags: []string{"work"}, Note: "laptop", LinkedHosts: []string{}},
 		}}
-		return Model{keys: copies(), store: &store, saver: &storeSaver{}, sshDir: "/ssh"}
+		return Model{keys: copies(), store: &store, saver: &app.MetaSaver{}, sshDir: "/ssh"}
 	}
 	has := func(m Model, fingerprint string) bool {
 		_, err := storage.Get(*m.store, fingerprint)
