@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/gateway-of-last-resort/keyward/internal/keys"
@@ -46,9 +47,14 @@ func TestMetadataSurvivesWhileACopyRemains(t *testing.T) {
 		m := model()
 		newKey := keys.Key{PrivateKeyPath: "/ssh/id_a", PublicKeyPath: "/ssh/id_a.pub", Algorithm: "ssh-ed25519", Fingerprint: "SHA256:new"}
 		next, _ := m.Update(keyRotatedMsg{
-			oldPath: "/ssh/id_a", oldFingerprint: fp, oldTags: []string{"work"}, oldNote: "laptop", newKey: newKey,
+			oldPath: "/ssh/id_a", bakPath: "/ssh/id_a.bak", oldFingerprint: fp, oldTags: []string{"work"}, oldNote: "laptop", newKey: newKey,
 		})
 		m = next.(Model)
+		// The old private key stays on disk, which matters when it was rotated
+		// because it leaked.
+		if !strings.Contains(m.status.text, "id_a.bak") {
+			t.Errorf("rotation message should name the kept old key: %q", m.status.text)
+		}
 		if !has(m, fp) {
 			t.Error("rotating one copy erased the metadata of the copy left behind")
 		}

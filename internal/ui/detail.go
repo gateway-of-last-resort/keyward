@@ -486,12 +486,13 @@ func rotateKeyCmd(k keys.Key, oldTags []string, oldNote, comment, passphrase str
 			Passphrase:           []byte(passphrase),
 			AllowEmptyPassphrase: passphrase == "",
 		}
-		newKey, _, err := keys.RotateKey(k, opts)
+		newKey, bakPath, err := keys.RotateKey(k, opts)
 		if err != nil {
 			return errMsg{err}
 		}
 		return keyRotatedMsg{
 			oldPath:        k.PrivateKeyPath,
+			bakPath:        bakPath,
 			oldFingerprint: k.Fingerprint,
 			oldTags:        oldTags,
 			oldNote:        oldNote,

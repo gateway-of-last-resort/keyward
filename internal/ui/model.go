@@ -178,6 +178,7 @@ func importKeyCmd(sshDir, path string) tea.Cmd {
 // keyRotatedMsg is emitted after a successful key rotation.
 type keyRotatedMsg struct {
 	oldPath        string
+	bakPath        string // where the old private key is kept
 	oldFingerprint string
 	oldTags        []string
 	oldNote        string
@@ -488,7 +489,11 @@ func (m Model) keyRotated(msg keyRotatedMsg) (Model, tea.Cmd) {
 		}
 	}
 	m = m.reaudit()
-	m, cmd := m.setStatus(statusSuccess, "key rotated")
+	text := "key rotated"
+	if msg.bakPath != "" {
+		text += "; the old pair is kept as " + filepath.Base(msg.bakPath) + " and .pub.bak"
+	}
+	m, cmd := m.setStatus(statusSuccess, text)
 	next := navigate(ScreenKeys)
 	for i, k := range m.keys {
 		if k.PrivateKeyPath == msg.newKey.PrivateKeyPath {
