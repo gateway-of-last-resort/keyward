@@ -1,0 +1,115 @@
+package ui
+
+import (
+	"filippo.io/age"
+	"github.com/charmbracelet/bubbles/key"
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/gateway-of-last-resort/keyward/internal/app"
+	"github.com/gateway-of-last-resort/keyward/internal/audit"
+	"github.com/gateway-of-last-resort/keyward/internal/config"
+	"github.com/gateway-of-last-resort/keyward/internal/keys"
+	"github.com/gateway-of-last-resort/keyward/internal/knownhosts"
+	"github.com/gateway-of-last-resort/keyward/internal/storage"
+)
+
+// screen is a tab's content, or a layer on top of it (key details, a form).
+// Each screen file implements it; the root model routes messages to the
+// screen on top of the active tab and draws the frame around its view. A
+// screen asks the root for everything else through the commands below:
+// pushLayer, popLayer, askConfirm, runBusy, showStatus, copyMsg.
+type screen interface {
+	// setSize gives the screen the size of the body it draws in.
+	setSize(width, height int) screen
+	// handle takes a message. Keys reach it only while no root-level layer (a
+	// question, a running operation, the help) has them.
+	handle(msg tea.Msg) (screen, tea.Cmd)
+	// view draws the body within the size setSize gave.
+	view() string
+	// bindings are the keys the screen offers right now, most important first:
+	// the hints bar shows as many as fit, the ? help shows them all.
+	bindings() []key.Binding
+	// capturing reports whether the screen's own input takes every key, so
+	// tab, the digits, q and ? are typed instead of acted on.
+	capturing() bool
+	// inputLine is a field shown at the bottom of the message area, or "".
+	inputLine(width int) string
+	// summary is the text at the right end of the header, or "".
+	summary() string
+	// refresh gives the screen the data as it is now, after anything changed.
+	refresh(d *appData) screen
+}
+
+// helpBinder is a screen whose ? help lists more keys than its hints, such
+// as the movement keys every list has.
+type helpBinder interface {
+	helpBindings() []key.Binding
+}
+
+// appData is what the screens show. The root model owns it and gives it to
+// every screen through refresh whenever it changes; screens read it and never
+// change it, they send a message instead.
+type appData struct {
+	sshDir, vaultDir, masterKeyPath, historyDir string
+
+	keys          []keys.Key
+	cfg           *config.Config
+	report        audit.AuditReport
+	knownHosts    []knownhosts.Entry
+	knownHostsErr error
+	backups       []app.Backup
+
+	store    *storage.Store
+	identity age.Identity
+	agent    app.Agent
+	clip     app.ClipboardKind
+}
+
+// pushMsg asks the root to put a layer on top of the active tab.
+type pushMsg struct{ layer screen }
+
+// popMsg asks the root to close the layer on top of the active tab.
+type popMsg struct{}
+
+func pushLayer(s screen) tea.Cmd { return func() tea.Msg { return pushMsg{s} } }
+
+func popLayer() tea.Cmd { return func() tea.Msg { return popMsg{} } }
+
+// confirmMsg asks the root to put a question to the user: y runs onYes,
+// n or esc drops it, any other key does nothing.
+type confirmMsg struct {
+	question string
+	yes      string // what y does, for the hint: "delete"
+	onYes    tea.Cmd
+}
+
+// askConfirm puts a yes/no question in the message area.
+func askConfirm(question, yes string, onYes tea.Cmd) tea.Cmd {
+	return func() tea.Msg { return confirmMsg{question: question, yes: yes, onYes: onYes} }
+}
+
+// busyMsg starts an operation the user waits for: label shows next to a
+// spinner and keys are ignored until it ends.
+type busyMsg struct {
+	label string
+	token int
+}
+
+// busyDoneMsg ends the operation and carries its result.
+type busyDoneMsg struct {
+	token  int
+	result tea.Msg
+}
+
+var busyTokens int
+
+// runBusy runs cmd as an operation the user waits for, with label ("creating
+// backup") beside a spinner. cmd's message reaches the root when it is done.
+func runBusy(label string, cmd tea.Cmd) tea.Cmd {
+	busyTokens++
+	token := busyTokens
+	return tea.Sequence(
+		func() tea.Msg { return busyMsg{label: label, token: token} },
+		func() tea.Msg { return busyDoneMsg{token: token, result: cmd()} },
+	)
+}

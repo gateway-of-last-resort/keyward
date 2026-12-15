@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -105,8 +106,10 @@ func (m keyListModel) updateNav(msg tea.KeyMsg) (keyListModel, tea.Cmd) {
 		}
 	case "enter":
 		if len(visible) > 0 {
-			return m, navigateDetail(visible[m.cursor].originalIdx)
+			return m, pushLayer(newKeyDetailModel(visible[m.cursor].key, nil, nil, false))
 		}
+	case "a":
+		return m, pushLayer(newGenerateModel(m.sshDir))
 	case "/":
 		m.searching = true
 		m.searchInput.SetValue(m.query)
@@ -120,8 +123,6 @@ func (m keyListModel) updateNav(msg tea.KeyMsg) (keyListModel, tea.Cmd) {
 		m.importInput.SetValue("")
 		m.importInput.Focus()
 		m.importOff = 0
-	case "q":
-		return m, func() tea.Msg { return quitMsg{} }
 	case "esc":
 		if m.query != "" {
 			m.query = ""
@@ -192,7 +193,7 @@ func (m keyListModel) listRows() int { return max(m.height-3, 1) }
 
 // inputLine is the search or import field, or the note about a filter that is
 // in effect. The root model shows it at the bottom, above the key hints.
-func (m keyListModel) inputLine() string {
+func (m keyListModel) inputLine(int) string {
 	switch {
 	case m.importing:
 		return labelStyle.Render("import key:") + " " + kit.InputView(m.importInput, m.importOff, m.importWidth()) +
@@ -307,4 +308,54 @@ func (m keyListModel) renderRow(item visibleItem, selected bool) string {
 		return selectedRow(body)
 	}
 	return "  " + body
+}
+
+// ── screen ───────────────────────────────────────────────────────────────────
+
+func (m keyListModel) setSize(w, h int) screen {
+	m.width, m.height = w, h
+	return m.syncScroll()
+}
+
+func (m keyListModel) handle(msg tea.Msg) (screen, tea.Cmd) {
+	next, cmd := m.update(msg)
+	return next.syncScroll(), cmd
+}
+
+func (m keyListModel) bindings() []key.Binding {
+	switch {
+	case m.importing:
+		return []key.Binding{kit.KeySubmit.Bind("import"), kit.KeyCancel.Bind("cancel")}
+	case m.searching:
+		return []key.Binding{kit.KeySubmit.Bind("keep filter"), kit.KeyCancel.Bind("clear")}
+	}
+	out := []key.Binding{kit.KeyMove.Bind("move"), kit.KeyOpen.Bind("open"), kit.KeyFilter.Bind("filter"),
+		kit.KeyAdd.Bind("new key"), kit.KeyImport.Bind("import")}
+	if m.query != "" {
+		out = append(out, kit.KeyBack.Bind("clear filter"))
+	}
+	return out
+}
+
+func (m keyListModel) capturing() bool { return m.searching || m.importing }
+
+func (m keyListModel) summary() string { return fmt.Sprintf("%d keys", len(m.items)) }
+
+// refresh rebuilds the rows from d, keeping the filter and the selected key.
+func (m keyListModel) refresh(d *appData) screen {
+	var sel string
+	if v := m.visible(); m.cursor < len(v) {
+		sel = v[m.cursor].key.IdentityPath()
+	}
+	n := newKeyListModel(d.keys, d.report.Results, d.sshDir)
+	m.items, m.sshDir = n.items, n.sshDir
+	v := m.visible()
+	m.cursor = min(m.cursor, max(len(v)-1, 0))
+	for i, it := range v {
+		if it.key.IdentityPath() == sel {
+			m.cursor = i
+			break
+		}
+	}
+	return m.syncScroll()
 }

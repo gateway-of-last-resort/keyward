@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -51,19 +52,6 @@ type settingsPasswordChangedMsg struct{}
 
 // settingsSSHDirChangedMsg is emitted when the user saves a new SSH dir path.
 type settingsSSHDirChangedMsg struct{ sshDir string }
-
-func (m settingsModel) hints() string {
-	nav := "tab / shift+tab  switch screens"
-	if m.editingSSHDir {
-		return "enter  save  ·  esc  cancel"
-	}
-	switch m.step {
-	case settingsChangePass:
-		return "tab / enter  next field  ·  enter on last to save  ·  esc  cancel"
-	default:
-		return "↑/↓  navigate  ·  enter  select  ·  esc  back  ·  " + nav
-	}
-}
 
 func newSettingsModel(masterKeyPath, sshDir, vaultDir string) settingsModel {
 	old := textinput.New()
@@ -145,8 +133,6 @@ func (m settingsModel) updateMenu(msg tea.KeyMsg) (settingsModel, tea.Cmd) {
 		return m.updateEditSSHDir(msg)
 	}
 	switch msg.String() {
-	case "esc":
-		return m, navigate(ScreenKeys)
 	case "up", "k":
 		if m.cursor > 0 {
 			m.cursor--
@@ -295,12 +281,12 @@ func (m settingsModel) submitChangePass() (settingsModel, tea.Cmd) {
 
 	masterKeyPath := m.masterKeyPath
 	m.changing = true
-	return m, func() tea.Msg {
+	return m, runBusy("changing the master password", func() tea.Msg {
 		if err := app.ChangePassword(masterKeyPath, old, nw); err != nil {
 			return vaultErrMsg{err}
 		}
 		return settingsPasswordChangedMsg{}
-	}
+	})
 }
 
 func (m settingsModel) focusPass(idx int) settingsModel {
@@ -441,4 +427,36 @@ func errorLines(err error, width, n int) []string {
 		lines[n-1] = kit.FitRight(lines[n-1]+"…", width)
 	}
 	return lines
+}
+
+// ── screen ───────────────────────────────────────────────────────────────────
+
+func (m settingsModel) setSize(w, h int) screen {
+	m.width, m.height = w, h
+	return m
+}
+
+func (m settingsModel) handle(msg tea.Msg) (screen, tea.Cmd) { return m.update(msg) }
+
+func (m settingsModel) bindings() []key.Binding {
+	switch {
+	case m.editingSSHDir:
+		return []key.Binding{kit.KeySubmit.Bind("save"), kit.KeyCancel.Bind("cancel")}
+	case m.step == settingsChangePass:
+		return []key.Binding{kit.KeyFields.Bind("field"), kit.KeySubmit.Bind("next / save"), kit.KeyCancel.Bind("cancel")}
+	}
+	return []key.Binding{kit.KeyMove.Bind("move"), kit.KeyOpen.Bind("change")}
+}
+
+func (m settingsModel) capturing() bool { return m.isBusy() }
+
+func (m settingsModel) inputLine(int) string { return "" }
+
+func (m settingsModel) summary() string { return "" }
+
+func (m settingsModel) refresh(d *appData) screen {
+	if !m.editingSSHDir {
+		m.sshDir = d.sshDir
+	}
+	return m
 }

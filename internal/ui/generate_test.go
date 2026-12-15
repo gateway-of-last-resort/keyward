@@ -14,7 +14,7 @@ import (
 // the next rescan); a notice, not an error, tells the user where it went, and the
 // next key press dismisses it.
 func TestGenerate_KeyOutsideSSHDirNotListed(t *testing.T) {
-	m := Model{active: ScreenGenerate, sshDir: "/home/u/.ssh", width: 100, height: 30}
+	m := Model{active: ScreenKeys, sshDir: "/home/u/.ssh", width: 100, height: 30}
 	outside := keys.Key{PrivateKeyPath: "/tmp/keys/id_x", PublicKeyPath: "/tmp/keys/id_x.pub", Fingerprint: "SHA256:x"}
 
 	next, _ := m.Update(keyGeneratedMsg{key: outside})
@@ -28,7 +28,7 @@ func TestGenerate_KeyOutsideSSHDirNotListed(t *testing.T) {
 	if area := strings.Join(m.messageLines(), "\n"); !strings.Contains(area, "⚠  key saved to /tmp/keys/id_x") {
 		t.Fatalf("message area does not show the notice: %q", area)
 	}
-	if strings.Contains(m.statusBar(), "key saved") {
+	if strings.Contains(strings.Join(m.hintsBar(), "\n"), "key saved") {
 		t.Error("the notice must not take the place of the navigation hints")
 	}
 	next, _ = m.Update(clearStatusMsg{token: m.statusToken})
@@ -153,9 +153,18 @@ func TestGenerate_Ed25519Creates(t *testing.T) { // §7.8
 	if got.submitting {
 		t.Fatal("submitting should be cleared after the result arrives")
 	}
-	msg, ok := runCmd(cmd).(keyGeneratedMsg)
-	if !ok {
-		t.Fatalf("expected keyGeneratedMsg; got %T", runCmd(cmd))
+	var msg keyGeneratedMsg
+	var closed bool
+	for _, c := range runCmd(cmd).(tea.BatchMsg) {
+		switch v := runCmd(c).(type) {
+		case keyGeneratedMsg:
+			msg = v
+		case popMsg:
+			closed = true
+		}
+	}
+	if !closed || msg.key.PrivateKeyPath == "" {
+		t.Fatalf("a generated key closes the form and reports the key; closed=%v key=%+v", closed, msg.key)
 	}
 	if msg.key.Algorithm != string(keys.AlgorithmEd25519) {
 		t.Fatalf("algorithm = %q", msg.key.Algorithm)

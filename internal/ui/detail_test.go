@@ -205,14 +205,18 @@ func TestKeyMetaUpdated_MatchesByIdentity(t *testing.T) {
 	}
 
 	st := storage.Store{Keys: map[string]storage.KeyMetadata{}}
-	m := Model{active: ScreenDetail, keys: []keys.Key{first, second}, store: &st, sshDir: "/ssh"}
-	m.keyDetail = newKeyDetailModel(first, nil, nil, false)
+	m := Model{active: ScreenKeys, keys: []keys.Key{first, second}, store: &st, sshDir: "/ssh"}
+	m = m.push(ScreenKeys, newKeyDetailModel(second, nil, nil, false))
 
 	next, _ := m.Update(keyMetaUpdatedMsg{key: second, tags: []string{"work"}, note: "n"})
 	m = next.(Model)
 
-	if got := m.keyDetail.key.IdentityPath(); got != second.IdentityPath() {
-		t.Errorf("detail rebuilt from %q, want %q", got, second.IdentityPath())
+	d := topIs[keyDetailModel](t, m)
+	if got := d.key.IdentityPath(); got != second.IdentityPath() {
+		t.Errorf("detail shows %q, want %q", got, second.IdentityPath())
+	}
+	if d.meta == nil || d.meta.Note != "n" {
+		t.Errorf("detail metadata = %+v, want the note just saved", d.meta)
 	}
 }
 
@@ -237,7 +241,7 @@ func TestDetail_RotateOnlyForSupportedAlgorithms(t *testing.T) {
 				t.Errorf("rotate form opened = %v, want %v", m.confirmRotate, tt.want)
 			}
 			m.confirmRotate = false
-			if got := strings.Contains(m.hints(), "r rotate"); got != tt.want {
+			if got := strings.Contains(hintsOf(m.bindings()), "r rotate"); got != tt.want {
 				t.Errorf("hint offers rotate = %v, want %v", got, tt.want)
 			}
 		})

@@ -8,15 +8,19 @@ import (
 	"crypto/ed25519"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"testing"
+	"time"
 
+	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
 	"golang.org/x/crypto/ssh"
 
 	"github.com/gateway-of-last-resort/keyward/internal/audit"
 	"github.com/gateway-of-last-resort/keyward/internal/config"
 	"github.com/gateway-of-last-resort/keyward/internal/fsutil"
+	"github.com/gateway-of-last-resort/keyward/internal/ui/kit"
 )
 
 // k builds a tea.KeyMsg whose String() matches what the update funcs switch on.
@@ -77,19 +81,41 @@ func applyCmd(m Model, cmd tea.Cmd) Model {
 	return m
 }
 
-// sendRoot feeds a key into the root Model and, if the resulting command is a
-// single navigateMsg, applies it so the active screen actually switches.
+// sendRoot feeds a key into the root Model and applies what it asks of the
+// root itself (switching tabs, opening and closing layers, questions,
+// messages), but not the commands that read the disk, so a test model built
+// in memory keeps its data.
 func sendRoot(t *testing.T, m Model, key string) (Model, tea.Cmd) {
 	t.Helper()
 	next, cmd := m.Update(k(key))
-	m = next.(Model)
-	if cmd != nil {
-		if nav, ok := cmd().(navigateMsg); ok {
-			n2, _ := m.Update(nav)
-			return n2.(Model), nil
-		}
+	return applyUI(next.(Model), cmd), nil
+}
+
+// applyUI runs cmd and feeds back the root's own messages, recursively;
+// anything else (a reload, a background save) is dropped.
+func applyUI(m Model, cmd tea.Cmd) Model {
+	if cmd == nil {
+		return m
 	}
-	return m, cmd
+	msg := cmd()
+	if batch, ok := msg.(tea.BatchMsg); ok {
+		for _, c := range batch {
+			m = applyUI(m, c)
+		}
+		return m
+	}
+	if seq, ok := sequence(msg); ok {
+		for _, c := range seq {
+			m = applyUI(m, c)
+		}
+		return m
+	}
+	switch msg.(type) {
+	case navigateMsg, pushMsg, popMsg, confirmMsg, statusMsg, errMsg:
+		next, c := m.Update(msg)
+		return applyUI(next.(Model), c)
+	}
+	return m
 }
 
 // fullModel builds a realistically-constructed root Model via New (the same
@@ -160,3 +186,89 @@ var ansiRE = regexp.MustCompile("\x1b\\[[0-9;]*m")
 
 // stripANSI removes SGR escape sequences so columns can be counted.
 func stripANSI(s string) string { return ansiRE.ReplaceAllString(s, "") }
+
+// settle runs cmd the way the program would, feeding every message it yields
+// back into m, until nothing has arrived for a short while. Commands that
+// sleep longer (the status fade, spinner ticks once nothing is busy) are left
+// behind, so a test sees the state the user would see right after the action.
+func settle(t *testing.T, m Model, cmd tea.Cmd) Model {
+	t.Helper()
+	msgs := make(chan tea.Msg, 64)
+	start := func(c tea.Cmd) {
+		if c == nil {
+			return
+		}
+		go func() { msgs <- c() }()
+	}
+	start(cmd)
+	for steps := 0; steps < 500; steps++ {
+		var msg tea.Msg
+		select {
+		case msg = <-msgs:
+		case <-time.After(150 * time.Millisecond):
+			return m
+		}
+		switch v := msg.(type) {
+		case nil, tea.QuitMsg:
+			continue
+		case tea.BatchMsg:
+			for _, c := range v {
+				start(c)
+			}
+			continue
+		}
+		if seq, ok := sequence(msg); ok {
+			go func() {
+				for _, c := range seq {
+					if c != nil {
+						msgs <- c()
+					}
+				}
+			}()
+			continue
+		}
+		next, c := m.Update(msg)
+		m = next.(Model)
+		start(c)
+	}
+	t.Fatal("settle: too many messages")
+	return m
+}
+
+// sequence unpacks the message tea.Sequence produces, whose type is not
+// exported: a slice of commands to run one after another.
+func sequence(msg tea.Msg) ([]tea.Cmd, bool) {
+	v := reflect.ValueOf(msg)
+	if v.Kind() != reflect.Slice || v.Type().Elem() != reflect.TypeOf(tea.Cmd(nil)) {
+		return nil, false
+	}
+	out := make([]tea.Cmd, v.Len())
+	for i := range out {
+		out[i] = v.Index(i).Interface().(tea.Cmd)
+	}
+	return out, true
+}
+
+// press sends keys to the root model one at a time and settles after each.
+func press(t *testing.T, m Model, keys ...string) Model {
+	t.Helper()
+	for _, key := range keys {
+		next, cmd := m.Update(k(key))
+		m = settle(t, next.(Model), cmd)
+	}
+	return m
+}
+
+// topIs returns the screen on top of the active tab as a T, failing the test
+// when it is something else.
+func topIs[T screen](t *testing.T, m Model) T {
+	t.Helper()
+	s, ok := m.top().(T)
+	if !ok {
+		t.Fatalf("top screen is %T", m.top())
+	}
+	return s
+}
+
+// hintsOf is the hint line bindings make when nothing has to give way.
+func hintsOf(bs []key.Binding) string { return kit.Hints(bs, nil, 1000) }

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
@@ -77,8 +78,6 @@ func (m auditModel) update(msg tea.Msg) (auditModel, tea.Cmd) {
 				return m, showStatus(statusNotice, "this finding is not about a file")
 			}
 			return m, func() tea.Msg { return copyMsg{text: path, what: "path"} }
-		case "esc":
-			return m, navigate(ScreenKeys)
 		}
 	}
 	return m, nil
@@ -191,4 +190,34 @@ func badgeForSeverity(s audit.Severity) string {
 		return style.Render(padBadgeLabel(icons[s] + " " + string(s)))
 	}
 	return okBadgeStyle.Render(padBadgeLabel("✓ OK"))
+}
+
+// ── screen ───────────────────────────────────────────────────────────────────
+
+func (m auditModel) setSize(w, h int) screen {
+	m.width, m.height = w, h
+	return m.syncScroll()
+}
+
+func (m auditModel) handle(msg tea.Msg) (screen, tea.Cmd) {
+	next, cmd := m.update(msg)
+	return next.syncScroll(), cmd
+}
+
+func (m auditModel) bindings() []key.Binding {
+	return []key.Binding{kit.KeyMove.Bind("move"), kit.KeyCopy.Bind("copy path")}
+}
+
+func (m auditModel) capturing() bool { return false }
+
+func (m auditModel) inputLine(int) string { return "" }
+
+func (m auditModel) summary() string {
+	return fmt.Sprintf("grade %s · %d/100", m.report.Grade, m.report.Points)
+}
+
+func (m auditModel) refresh(d *appData) screen {
+	m.report = d.report
+	m.cursor = min(m.cursor, max(len(m.report.Results)-1, 0))
+	return m.syncScroll()
 }

@@ -318,14 +318,14 @@ func TestLoad(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	snap, err := Load(sshDir)
+	snap, err := Load(sshDir, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(snap.Keys) != 1 || snap.Config != nil || snap.Report.Grade == "" {
 		t.Errorf("Load = %d keys, config %v, grade %q", len(snap.Keys), snap.Config, snap.Report.Grade)
 	}
-	if _, err := Load(filepath.Join(sshDir, "missing")); err == nil {
+	if _, err := Load(filepath.Join(sshDir, "missing"), ""); err == nil {
 		t.Error("a missing key directory is an error, so the caller keeps its state")
 	}
 }

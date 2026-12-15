@@ -283,7 +283,7 @@ func TestKeys_ScrollMovesOnlyAtEdges(t *testing.T) {
 	for i := range 30 {
 		ks = append(ks, keys.Key{PublicKeyPath: fmt.Sprintf("/ssh/k%02d.pub", i), IsPublicOnly: true})
 	}
-	m := Model{active: ScreenKeys, keys: ks, sshDir: "/ssh", width: 120, height: 22}
+	m := Model{active: ScreenKeys, keys: ks, sshDir: "/ssh", width: 120, height: 25}
 	m.keyList = newKeyListModel(ks, nil, "/ssh")
 	m = m.propagateSize()
 	rows := m.keyList.listRows()

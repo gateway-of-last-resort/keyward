@@ -8,6 +8,7 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/gateway-of-last-resort/keyward/internal/app"
 	"github.com/gateway-of-last-resort/keyward/internal/config"
 	"github.com/gateway-of-last-resort/keyward/internal/fsutil"
 )
@@ -29,7 +30,7 @@ func TestConfig_ReloadKeepsPaneSize(t *testing.T) {
 		t.Fatalf("baseline editor height = %d, want > 1", baseline)
 	}
 
-	next, _ := m.Update(keysReloadedMsg{sshDir: "/home/u/.ssh", cfg: &cfg})
+	next, _ := m.Update(keysReloadedMsg{sshDir: "/home/u/.ssh", snap: app.Snapshot{Config: &cfg}})
 	m = next.(Model)
 
 	if m.cfgEditor.height != baseline {
@@ -134,8 +135,11 @@ func TestConfig_DeleteDuplicatePatternBlock(t *testing.T) {
 	cfg := config.ParseBytes("cfg", []byte("Host *\n    User top\n\nHost *\n    User bottom\n"))
 	m := newConfigModel(&cfg, t.TempDir(), t.TempDir())
 	m, _ = m.update(k("down"))
-	m, _ = m.update(k("d"))
-	m, _ = m.update(k("d"))
+	m, cmd := m.update(k("d"))
+	if len(m.cfg.Blocks) != 2 {
+		t.Fatal("d must ask before deleting")
+	}
+	m, _ = m.update(runCmd(runCmd(cmd).(confirmMsg).onYes))
 	if len(m.cfg.Blocks) != 1 {
 		t.Fatalf("blocks = %d, want 1", len(m.cfg.Blocks))
 	}
@@ -282,18 +286,8 @@ func TestConfig_CreateEmptyWhenMissing(t *testing.T) { // §8.16
 // from the root model's cfg on every visit, and the root used to keep nil.
 func TestConfig_CreatedConfigSurvivesTabSwitch(t *testing.T) {
 	dir := t.TempDir()
-	m := Model{active: ScreenConfig, sshDir: dir, width: 100, height: 30}
-	m, _ = m.navigate(navigateMsg{to: ScreenConfig})
-
-	next, cmd := m.Update(k("n"))
-	m = applyCmd(next.(Model), cmd)
-
-	m.cfgEditor, _ = m.cfgEditor.update(k("a"))
-	m.cfgEditor, _ = m.cfgEditor.update(k("staging"))
-	m.cfgEditor, _ = m.cfgEditor.update(k("enter"))
-
-	m, _ = m.navigate(navigateMsg{to: ScreenKeys})
-	m, _ = m.navigate(navigateMsg{to: ScreenConfig})
+	m := Model{active: ScreenConfig, sshDir: dir, vaultDir: t.TempDir(), width: 100, height: 30}
+	m = press(t, m.refreshAll(), "n", "a", "staging", "enter", "tab", "shift+tab")
 
 	if m.cfgEditor.cfg == nil {
 		t.Fatal("editor lost the created config after a tab switch")
@@ -324,15 +318,8 @@ func TestConfig_SaveKeepsStatusAndCursor(t *testing.T) {
 	}
 	vaultDir := filepath.Join(home, ".keyward")
 	m := Model{active: ScreenConfig, sshDir: sshDir, vaultDir: vaultDir, cfg: &c, width: 100, height: 30}
-	m, _ = m.navigate(navigateMsg{to: ScreenConfig})
-
-	m.cfgEditor, _ = m.cfgEditor.update(k("down")) // select host b
-	m.cfgEditor, _ = m.cfgEditor.update(k("r"))
-	m.cfgEditor.renameInput.SetValue("b2")
-	m.cfgEditor, _ = m.cfgEditor.update(k("enter"))
-
-	next, cmd := m.Update(k("s"))
-	m = applyCmd(next.(Model), cmd) // the "saved" message and the rescan
+	m = press(t, m.refreshAll(), "down", "r", "2", "enter") // rename host b to b2
+	m = press(t, m, "s")                                    // the "saved" message and the rescan
 
 	if m.status.text != "saved" {
 		t.Errorf("message after the rescan = %q, want the saved message", m.status.text)

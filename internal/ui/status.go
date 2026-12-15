@@ -58,7 +58,7 @@ func (m Model) setStatus(level statusLevel, text string) (Model, tea.Cmd) {
 	text = strings.ReplaceAll(strings.TrimSpace(text), "\n", ": ")
 	m.status = statusMsg{level: level, text: text}
 	m.statusToken++
-	m = m.propagateSize().syncScroll()
+	m = m.propagateSize()
 	if level == statusError {
 		return m, nil
 	}
@@ -68,7 +68,7 @@ func (m Model) setStatus(level statusLevel, text string) (Model, tea.Cmd) {
 // clearStatus removes the current message.
 func (m Model) clearStatus() Model {
 	m.status = statusMsg{}
-	return m.propagateSize().syncScroll()
+	return m.propagateSize()
 }
 
 // clearError removes the current message if it is an error: called when the
@@ -80,29 +80,25 @@ func (m Model) clearError() Model {
 	return m
 }
 
-// prompt returns the active screen's pending confirmation question, if any.
-// Confirmations live in the message area too, next to the hint that answers them.
+// prompt is the pending question, if any. Questions live in the message area
+// too, next to the hint that answers them.
 func (m Model) prompt() string {
-	if m.quitPending {
-		return "the config has unsaved changes. Quit without saving them?"
-	}
-	switch m.active {
-	case ScreenDetail:
-		return m.keyDetail.confirmPrompt()
-	case ScreenConfig:
-		return m.cfgEditor.confirmPrompt()
-	case ScreenKnownHosts:
-		return m.knownHosts.confirmPrompt()
-	case ScreenBackup:
-		return m.backupView.confirmPrompt()
+	if m.confirm != nil {
+		return m.confirm.question
 	}
 	return ""
 }
 
-// messageLines renders the message area: the status lines, then the active
-// screen's input line. It returns nil when there is nothing to show.
+// messageLines renders the message area: the running operation or the status
+// lines, then the input line of the screen on top. It returns nil when there
+// is nothing to show.
 func (m Model) messageLines() []string {
-	lines := m.statusLines()
+	var lines []string
+	if m.busy != "" {
+		lines = []string{" " + m.spinner.View() + "  " + kit.FitRight(m.busy+"…", max(m.innerWidth()-6, 1))}
+	} else {
+		lines = m.statusLines()
+	}
 	if in := m.inputLine(); in != "" {
 		// One column of gutter, matching the hints bar.
 		lines = append(lines, " "+in)
@@ -110,16 +106,13 @@ func (m Model) messageLines() []string {
 	return lines
 }
 
-// inputLine returns the active screen's search or filter field, which sits at
-// the bottom of the message area so it is typed where messages are read.
+// inputLine returns the field the screen on top keeps at the bottom of the
+// message area (a search or a filter), so it is typed where messages are read.
 func (m Model) inputLine() string {
-	switch m.active {
-	case ScreenKeys:
-		return m.keyList.inputLine()
-	case ScreenConfig:
-		return m.cfgEditor.inputLine()
+	if !isTab(m.active) || m.helpOpen {
+		return ""
 	}
-	return ""
+	return m.top().inputLine(max(m.innerWidth()-1, 0))
 }
 
 // statusLines renders the pending confirmation, else the current status

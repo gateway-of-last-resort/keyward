@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/textarea"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -27,7 +28,6 @@ type keyDetailModel struct {
 	findings      []audit.AuditResult
 	meta          *storage.KeyMetadata
 	hosts         []string // config blocks whose IdentityFile names the key
-	confirmDelete bool
 
 	// rotation form
 	confirmRotate bool
@@ -85,33 +85,8 @@ func newKeyDetailModel(k keys.Key, results []audit.AuditResult, store *storage.S
 	return keyDetailModel{key: k, findings: findings, meta: meta, noteInput: ta, inAgent: inAgent}
 }
 
-// hints returns the context-sensitive key hints for the status bar so the
-// detail screen shows one hint line (in the bar) rather than a second copy
-// rendered under the form.
-func (m keyDetailModel) hints() string {
-	switch {
-	case m.addingAgent:
-		return "enter  add  ·  esc  cancel"
-	case m.confirmRotate:
-		return "tab / shift+tab  navigate  ·  enter  next / confirm  ·  esc  cancel"
-	case m.editing:
-		return "↑/↓  switch fields  ·  space  toggle tag  ·  tab  indent  ·  ctrl+s  save  ·  esc  cancel"
-	case m.confirmDelete:
-		return "d  confirm delete  ·  esc  cancel"
-	default:
-		if !m.canRotate() {
-			return "c copy pubkey  ·  e edit  ·  A add to agent  ·  d delete  ·  esc back"
-		}
-		return "c copy pubkey  ·  e edit  ·  A add to agent  ·  r rotate  ·  d delete  ·  esc back"
-	}
-}
-
-// confirmPrompt is the pending delete question, shown in the message area; the
-// keys that answer it are in the hints right below.
-func (m keyDetailModel) confirmPrompt() string {
-	if !m.confirmDelete {
-		return ""
-	}
+// deleteQuestion asks before the key's files are removed.
+func (m keyDetailModel) deleteQuestion() string {
 	// Name the unrecognised file: nothing else on this screen shows it, so the
 	// user would not know it is about to be removed.
 	what := "delete key files?"
@@ -139,7 +114,7 @@ func (m keyDetailModel) update(msg tea.Msg) (keyDetailModel, tea.Cmd) {
 		}
 		switch msg.String() {
 		case "e":
-			if !m.confirmDelete && m.key.Fingerprint != "" {
+			if m.key.Fingerprint != "" {
 				m = m.enterEditMode()
 			}
 		case "c":
@@ -151,7 +126,7 @@ func (m keyDetailModel) update(msg tea.Msg) (keyDetailModel, tea.Cmd) {
 		case "A":
 			// A public-only or unrecognised key has a fingerprint (read off the .pub)
 			// but no usable private key, so the agent has nothing to load.
-			if m.confirmDelete || m.key.PrivateKeyPath == "" || m.key.Fingerprint == "" || m.inAgent {
+			if m.key.PrivateKeyPath == "" || m.key.Fingerprint == "" || m.inAgent {
 				break
 			}
 			if m.key.HasPassphrase {
@@ -162,21 +137,11 @@ func (m keyDetailModel) update(msg tea.Msg) (keyDetailModel, tea.Cmd) {
 			if !m.canRotate() {
 				break
 			}
-			m.confirmDelete = false
 			m = m.enterRotateForm()
 		case "d":
-			if !m.confirmDelete {
-				m.confirmDelete = true
-			} else {
-				m.confirmDelete = false
-				return m, deleteKeyCmd(m.key)
-			}
+			return m, askConfirm(m.deleteQuestion(), "delete", deleteKeyCmd(m.key))
 		case "esc":
-			if m.confirmDelete {
-				m.confirmDelete = false
-			} else {
-				return m, navigate(ScreenKeys)
-			}
+			return m, popLayer()
 		case "up", "k":
 			m.scroll = max(m.scroll-1, 0)
 		case "down", "j":
@@ -702,4 +667,53 @@ func keyHosts(cfg *config.Config, k keys.Key) []string {
 		add(b, name)
 	}
 	return hosts
+}
+
+// ── screen ───────────────────────────────────────────────────────────────────
+
+func (m keyDetailModel) setSize(w, h int) screen {
+	m.width, m.height = w, h
+	m.scroll = min(m.scroll, m.maxScroll())
+	return m
+}
+
+func (m keyDetailModel) handle(msg tea.Msg) (screen, tea.Cmd) { return m.update(msg) }
+
+func (m keyDetailModel) bindings() []key.Binding {
+	switch {
+	case m.addingAgent:
+		return []key.Binding{kit.KeySubmit.Bind("add"), kit.KeyCancel.Bind("cancel")}
+	case m.confirmRotate:
+		return []key.Binding{kit.KeyFields.Bind("field"), kit.KeySubmit.Bind("next / rotate"), kit.KeyCancel.Bind("cancel")}
+	case m.editing:
+		return []key.Binding{kit.KeyFields.Bind("field"), kit.KeySpace.Bind("toggle tag"),
+			key.NewBinding(key.WithKeys("ctrl+s"), key.WithHelp("ctrl+s", "save")), kit.KeyCancel.Bind("cancel")}
+	}
+	out := []key.Binding{kit.KeyCopy.Bind("copy pubkey"), kit.KeyEdit.Bind("edit"), kit.KeyAgent.Bind("add to agent")}
+	if m.canRotate() {
+		out = append(out, kit.KeyAct.Bind("rotate"))
+	}
+	return append(out, kit.KeyDelete.Bind("delete"), kit.KeyBack.Bind("back"))
+}
+
+func (m keyDetailModel) capturing() bool { return m.confirmRotate || m.editing || m.addingAgent }
+
+func (m keyDetailModel) inputLine(int) string { return "" }
+
+func (m keyDetailModel) summary() string { return "" }
+
+// refresh shows the key as d has it now: its findings, metadata, hosts and
+// agent state. A key no longer in d keeps what it showed.
+func (m keyDetailModel) refresh(d *appData) screen {
+	path := m.key.IdentityPath()
+	for _, k := range d.keys {
+		if k.IdentityPath() != path {
+			continue
+		}
+		fresh := newKeyDetailModel(k, d.report.Results, d.store, d.agent.Loaded[k.Fingerprint])
+		m.key, m.findings, m.meta, m.inAgent = k, fresh.findings, fresh.meta, fresh.inAgent
+		m.hosts = keyHosts(d.cfg, k)
+		break
+	}
+	return m
 }

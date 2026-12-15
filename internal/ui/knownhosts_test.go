@@ -8,10 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
 	"golang.org/x/crypto/ssh"
-
-	"github.com/gateway-of-last-resort/keyward/internal/knownhosts"
 )
 
 // writeKnownHostsFile writes a known_hosts file with n plain ed25519 entries
@@ -39,91 +36,52 @@ func writeKnownHostsFile(t *testing.T, n int) string {
 	return sshDir
 }
 
-// khEntries builds n in-memory known_hosts entries for view/nav tests.
-func khEntries(n int) []knownhosts.Entry {
-	out := make([]knownhosts.Entry, n)
-	for i := range out {
-		out[i] = knownhosts.Entry{
-			Hosts:       []string{fmt.Sprintf("host%d.example", i+1)},
-			KeyType:     "ssh-ed25519",
-			Fingerprint: "SHA256:abc",
-			LineNum:     i + 1,
-		}
-	}
-	return out
-}
-
-func TestKnownHosts_NavigatePopulatesFromFile(t *testing.T) {
-	sshDir := writeKnownHostsFile(t, 3)
-	m := Model{active: ScreenKeys, sshDir: sshDir}
-	m, _ = sendRoot(t, m, "tab") // Audit
-	m, _ = sendRoot(t, m, "tab") // Config
-	m, _ = sendRoot(t, m, "tab") // Generate
-	m, _ = sendRoot(t, m, "tab") // Known Hosts
+// khModel is a root model on the Known Hosts tab of an SSH dir holding n
+// entries, read the way the program reads them.
+func khModel(t *testing.T, n int) (Model, string) {
+	t.Helper()
+	sshDir := writeKnownHostsFile(t, n)
+	m := Model{active: ScreenKeys, sshDir: sshDir, vaultDir: t.TempDir(), width: 100, height: 30}
+	m = press(t, m.propagateSize(), "tab", "tab", "tab")
 	if m.active != ScreenKnownHosts {
 		t.Fatalf("active = %v, want ScreenKnownHosts", m.active)
 	}
+	return m, filepath.Join(sshDir, "known_hosts")
+}
+
+func TestKnownHosts_NavigatePopulatesFromFile(t *testing.T) {
+	m, _ := khModel(t, 3)
 	if len(m.knownHosts.entries) != 3 {
 		t.Fatalf("entries = %d, want 3", len(m.knownHosts.entries))
 	}
 }
 
-func TestKnownHosts_ForgetTwoStepConfirm(t *testing.T) {
-	m := knownHostsModel{entries: khEntries(3), path: "irrelevant"}
-
-	// First d arms the confirmation and issues no command.
-	m, cmd := m.update(k("d"))
-	if !m.confirmForget {
-		t.Fatal("first d should arm confirmForget")
+// d asks before anything is forgotten; n or esc withdraws the question and y
+// forgets the entry under the cursor.
+func TestKnownHosts_ForgetAsksFirst(t *testing.T) {
+	m, path := khModel(t, 3)
+	before, _ := os.ReadFile(path)
+	m = press(t, m, "d")
+	if m.confirm == nil || m.confirm.question != "forget host1.example?" {
+		t.Fatalf("question = %+v", m.confirm)
 	}
-	if cmd != nil {
-		t.Fatal("first d should not issue a command")
+	if hints := strings.Join(m.hintsBar(), " "); !strings.Contains(hints, "y forget") || !strings.Contains(hints, "n / esc cancel") {
+		t.Errorf("the hints show the answer keys: %q", hints)
 	}
-
-	// esc cancels the confirmation without navigating away.
-	m, cmd = m.update(k("esc"))
-	if m.confirmForget {
-		t.Fatal("esc should clear confirmForget")
+	m = press(t, m, "esc")
+	if after, _ := os.ReadFile(path); m.confirm != nil || string(after) != string(before) {
+		t.Fatal("esc must withdraw the question and leave the file alone")
 	}
-	if cmd != nil {
-		t.Fatal("esc that only cancels confirm should not navigate")
-	}
-
-	// d, d issues the forget command.
-	m, _ = m.update(k("d"))
-	m, cmd = m.update(k("d"))
-	if m.confirmForget {
-		t.Fatal("second d should clear confirmForget")
-	}
-	if cmd == nil {
-		t.Fatal("second d should issue the forget command")
+	if m.active != ScreenKnownHosts {
+		t.Fatal("esc on the tab itself goes nowhere")
 	}
 }
 
 func TestKnownHosts_ForgetRemovesEntryAndKeepsSize(t *testing.T) {
-	sshDir := writeKnownHostsFile(t, 3)
-	m := Model{active: ScreenKeys, sshDir: sshDir, width: 100, height: 30}
-	m = m.propagateSize()
-	m, _ = sendRoot(t, m, "tab")
-	m, _ = sendRoot(t, m, "tab")
-	m, _ = sendRoot(t, m, "tab")
-	m, _ = sendRoot(t, m, "tab")
-	if m.active != ScreenKnownHosts {
-		t.Fatalf("active = %v, want ScreenKnownHosts", m.active)
-	}
-	m.knownHosts.cursor = 1 // target host2.example
+	m, _ := khModel(t, 3)
+	m = press(t, m, "down") // host2.example
 	wantH := m.knownHosts.height
-
-	// d, d → forget command, then apply its message through the root model.
-	var cmd tea.Cmd
-	m.knownHosts, _ = m.knownHosts.update(k("d"))
-	m.knownHosts, cmd = m.knownHosts.update(k("d"))
-	msg := runCmd(cmd)
-	if _, ok := msg.(khForgotMsg); !ok {
-		t.Fatalf("expected khForgotMsg, got %T", msg)
-	}
-	next, _ := m.Update(msg)
-	m = next.(Model)
+	m = press(t, m, "d", "y")
 
 	if len(m.knownHosts.entries) != 2 {
 		t.Fatalf("entries after forget = %d, want 2", len(m.knownHosts.entries))
@@ -144,11 +102,8 @@ func TestKnownHosts_ForgetRemovesEntryAndKeepsSize(t *testing.T) {
 // remove whatever now sits on the remembered line: it reports the change and
 // reloads the list instead.
 func TestKnownHosts_ForgetAfterExternalChangeReloads(t *testing.T) {
-	sshDir := writeKnownHostsFile(t, 3)
-	path := filepath.Join(sshDir, "known_hosts")
-	m := Model{active: ScreenKnownHosts, sshDir: sshDir, width: 100, height: 30}
-	m, _ = m.navigate(navigateMsg{to: ScreenKnownHosts})
-	m.knownHosts.cursor = 2 // host3.example on line 3
+	m, path := khModel(t, 3)
+	m = press(t, m, "down", "down") // host3.example on line 3
 
 	// Another tool drops the first line; host3 moves up to line 2.
 	data, err := os.ReadFile(path)
@@ -159,12 +114,7 @@ func TestKnownHosts_ForgetAfterExternalChangeReloads(t *testing.T) {
 	if err := os.WriteFile(path, []byte(rewritten), 0o600); err != nil {
 		t.Fatal(err)
 	}
-
-	var cmd tea.Cmd
-	m.knownHosts, _ = m.knownHosts.update(k("d"))
-	m.knownHosts, cmd = m.knownHosts.update(k("d"))
-	next, _ := m.Update(runCmd(cmd))
-	m = next.(Model)
+	m = press(t, m, "d", "y")
 
 	if m.status.level != statusError || !strings.Contains(m.status.text, "not forgotten") {
 		t.Fatalf("expected an error telling the user the file changed; got %+v", m.status)
@@ -177,27 +127,11 @@ func TestKnownHosts_ForgetAfterExternalChangeReloads(t *testing.T) {
 	}
 }
 
-// While a forget waits for its answer, the hints show the keys that answer it:
-// the question itself no longer lists them.
-func TestKnownHosts_ConfirmHints(t *testing.T) {
-	m := knownHostsModel{entries: []knownhosts.Entry{{Hosts: []string{"alpha.example"}, LineNum: 1}}}
-	if strings.Contains(m.hints(), "confirm") {
-		t.Fatalf("idle hints mention a confirmation: %q", m.hints())
-	}
-	m, _ = m.update(k("d"))
-	if got := m.hints(); got != "d  confirm forget  ·  esc  cancel" {
-		t.Errorf("hints during the forget question = %q", got)
-	}
-	if got := m.confirmPrompt(); got != "forget alpha.example?" {
-		t.Errorf("question = %q, want %q", got, "forget alpha.example?")
-	}
-}
-
 func TestKnownHosts_EmptyScreenNoCrash(t *testing.T) {
 	m := knownHostsModel{width: 80, height: 20}
 	// d on an empty list is a no-op and must not panic.
 	m, cmd := m.update(k("d"))
-	if cmd != nil || m.confirmForget {
+	if cmd != nil {
 		t.Fatal("d on empty list should do nothing")
 	}
 	if !strings.Contains(m.view(), "no known_hosts entries") {

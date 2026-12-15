@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -50,12 +51,6 @@ type configModel struct {
 	addParamInputs [2]textinput.Model
 	addParamErr    string
 
-	confirmDeleteBlock bool
-	confirmDeleteParam bool
-	// confirmOverwrite is set when a save found the file changed on disk; a
-	// second "s" then writes over it.
-	confirmOverwrite bool
-
 	// issues are the validator's findings for the config as it stands now;
 	// stats answers their file checks until the config is reloaded.
 	issues []config.ValidationResult
@@ -71,8 +66,6 @@ type configModel struct {
 	// duplicating is set while the add-host input names a copy of the selected
 	// block instead of an empty one.
 	duplicating bool
-
-	saved bool
 }
 
 func newConfigModel(cfg *config.Config, sshDir, historyDir string) configModel {
@@ -141,36 +134,11 @@ func (m configModel) isBusy() bool {
 	return m.editing || m.addingBlock || m.renamingBlock || m.addingParam || m.filtering
 }
 
-// hints returns context-sensitive key hints for the status bar.
-func (m configModel) hints() string {
-	nav := "tab/shift+tab  switch screens"
-	switch {
-	case m.cfg == nil:
-		return "n  create config  ·  esc  back  ·  " + nav
-	case m.filtering:
-		return "enter  keep filter  ·  esc  clear"
-	case m.addingBlock, m.renamingBlock, m.editing:
-		return "enter  confirm  ·  esc  cancel"
-	case m.addingParam:
-		return "tab  switch fields  ·  enter  confirm  ·  esc  cancel"
-	case m.confirmDeleteBlock:
-		return "d  confirm delete host  ·  esc  cancel"
-	case m.confirmDeleteParam:
-		return "d  confirm delete param  ·  esc  cancel"
-	case m.confirmOverwrite:
-		return "s  overwrite the file  ·  esc  cancel"
-	case m.paneRight:
-		return "↑/↓  navigate  ·  a  add  ·  e  edit  ·  t  toggle  ·  d  delete  ·  esc  back  ·  s  save  ·  " + nav
-	default:
-		return "↑/↓  navigate  ·  enter  open  ·  /  find  ·  a  add  ·  c  copy  ·  r  rename  ·  d  del  ·  J/K  move  ·  s  save  ·  " + nav
-	}
-}
-
 // ── update ────────────────────────────────────────────────────────────────────
 
 func (m configModel) update(msg tea.Msg) (configModel, tea.Cmd) {
 	before, shown, blocks := m.blockCursor, m.cfg != nil && m.hasBlock(), m.cfgBlocks()
-	m, cmd := m.handle(msg)
+	m, cmd := m.dispatch(msg)
 	if _, ok := msg.(tea.KeyMsg); ok {
 		m = m.validated()
 		if m.cfg != nil && !m.inputOpen() && !m.hasBlock() {
@@ -200,13 +168,10 @@ func (m configModel) inputOpen() bool {
 	return m.editing || m.addingBlock || m.renamingBlock || m.addingParam || m.filtering
 }
 
-func (m configModel) handle(msg tea.Msg) (configModel, tea.Cmd) {
+func (m configModel) dispatch(msg tea.Msg) (configModel, tea.Cmd) {
 	if m.cfg == nil {
 		if k, ok := msg.(tea.KeyMsg); ok {
-			switch k.String() {
-			case "esc":
-				return m, navigate(ScreenKeys)
-			case "n":
+			if k.String() == "n" {
 				return m.createConfig()
 			}
 		}
@@ -230,28 +195,15 @@ func (m configModel) handle(msg tea.Msg) (configModel, tea.Cmd) {
 		if m.filtering {
 			return m.updateFilter(msg)
 		}
-		overwriteAsked := m.confirmOverwrite
-		if msg.String() != "s" {
-			m.confirmOverwrite = false
-		}
 		switch msg.String() {
 		case "esc":
-			if overwriteAsked {
-				break
-			}
-			if m.confirmDeleteBlock || m.confirmDeleteParam {
-				m.confirmDeleteBlock = false
-				m.confirmDeleteParam = false
-			} else if m.paneRight {
+			if m.paneRight {
 				m.paneRight = false
 			} else if m.filter != "" {
 				m.filter = ""
-			} else {
-				return m, navigate(ScreenKeys)
 			}
 		case "/":
 			if !m.paneRight {
-				m.confirmDeleteBlock = false
 				m.filterInput.SetValue(m.filter)
 				m.filterInput.CursorEnd()
 				m.filterInput.Focus()
@@ -260,7 +212,6 @@ func (m configModel) handle(msg tea.Msg) (configModel, tea.Cmd) {
 			}
 		case "c":
 			if !m.paneRight && m.hasBlock() {
-				m.confirmDeleteBlock = false
 				m.addBlockInput.Width = m.blockEditWidth()
 				// A Match condition with "-copy" appended is a different
 				// condition, not a recognisable name.
@@ -277,7 +228,6 @@ func (m configModel) handle(msg tea.Msg) (configModel, tea.Cmd) {
 			}
 		case "J", "K":
 			if !m.paneRight && m.hasBlock() {
-				m.confirmDeleteBlock = false
 				if m.filter != "" {
 					return m, showStatus(statusNotice, "clear the filter (esc) to reorder hosts")
 				}
@@ -292,36 +242,29 @@ func (m configModel) handle(msg tea.Msg) (configModel, tea.Cmd) {
 			}
 		case "enter":
 			if !m.paneRight && m.hasBlock() {
-				m.confirmDeleteBlock = false
 				m.paneRight = true
 				m.paramCursor = 0
 			}
 		case "up", "k":
 			if m.paneRight {
-				m.confirmDeleteParam = false
 				m = m.moveParam(-1)
 			} else {
-				m.confirmDeleteBlock = false
 				m = m.moveBlock(-1)
 			}
 		case "down", "j":
 			if m.paneRight {
-				m.confirmDeleteParam = false
 				m = m.moveParam(1)
 			} else {
-				m.confirmDeleteBlock = false
 				m = m.moveBlock(1)
 			}
 		case "a":
 			if !m.paneRight {
-				m.confirmDeleteBlock = false
 				m.addBlockInput.Width = m.blockEditWidth()
 				m.addBlockInput.SetValue("")
 				m.addBlockInput.Focus()
 				m.addingBlock = true
 				m.duplicating = false
 			} else if m.hasBlock() {
-				m.confirmDeleteParam = false
 				// Width before use so both inputs scroll inside a fixed window.
 				m.addParamInputs[0].Width = m.addParamInputWidth()
 				m.addParamInputs[1].Width = m.addParamInputWidth()
@@ -334,7 +277,6 @@ func (m configModel) handle(msg tea.Msg) (configModel, tea.Cmd) {
 			}
 		case "r":
 			if !m.paneRight && m.hasBlock() {
-				m.confirmDeleteBlock = false
 				// Width before SetValue so scroll offsets use the real window.
 				m.renameInput.Width = m.blockEditWidth()
 				m.renameInput.SetValue(m.cfg.Blocks[m.blockCursor].Pattern)
@@ -343,7 +285,6 @@ func (m configModel) handle(msg tea.Msg) (configModel, tea.Cmd) {
 			}
 		case "e":
 			if m.paneRight && m.hasBlock() {
-				m.confirmDeleteParam = false
 				blk := &m.cfg.Blocks[m.blockCursor]
 				tok := m.currentToken(blk)
 				if tok != nil && tok.Type == config.PARAM {
@@ -369,57 +310,68 @@ func (m configModel) handle(msg tea.Msg) (configModel, tea.Cmd) {
 		case "d":
 			if !m.paneRight {
 				if m.hasBlock() {
-					if !m.confirmDeleteBlock {
-						m.confirmDeleteBlock = true
-					} else {
-						m.confirmDeleteBlock = false
-						config.RemoveBlock(m.cfg, m.blockCursor)
-						if m.blockCursor >= len(m.cfg.Blocks) && m.blockCursor > 0 {
-							m.blockCursor--
-						}
-						m = m.keepCursorVisible()
-						m.paramCursor = 0
-					}
+					idx := m.blockCursor
+					return m, askConfirm("delete host "+kit.StripControl(m.cfg.Blocks[idx].Pattern)+"?", "delete",
+						func() tea.Msg { return configDeleteBlockMsg{idx} })
 				}
 			} else if m.hasBlock() {
-				if !m.confirmDeleteParam {
-					m.confirmDeleteParam = true
-				} else {
-					m.confirmDeleteParam = false
-					blk := &m.cfg.Blocks[m.blockCursor]
-					if idx := paramTokenIdx(blk, m.paramCursor); idx >= 0 {
-						config.RemoveParamAt(blk, idx)
-						m.cfg.Modified = true
-						if m.paramCursor >= len(paramTokens(*blk)) && m.paramCursor > 0 {
-							m.paramCursor--
-						}
-					}
-				}
+				blk, param := m.blockCursor, m.paramCursor
+				return m, askConfirm("delete this parameter?", "delete",
+					func() tea.Msg { return configDeleteParamMsg{blk, param} })
 			}
 		case "s":
 			if m.cfg.Modified {
-				if overwriteAsked {
-					m.confirmOverwrite = false
-				}
-				err := app.SaveConfig(m.cfg, m.historyDir, overwriteAsked)
-				switch {
-				case errors.Is(err, config.ErrChangedOnDisk):
-					m.confirmOverwrite = true
-					return m, nil
-				case errors.Is(err, config.ErrPruneFailed):
-					m.saved = true
-					cause := strings.TrimPrefix(err.Error(), config.ErrPruneFailed.Error()+": ")
-					return m, showStatus(statusNotice, "saved, but old config backups could not be removed: "+cause)
-				case err != nil:
-					return m, showStatus(statusError, "save failed: "+err.Error())
-				default:
-					m.saved = true
-					return m, showStatus(statusSuccess, "saved")
+				return m.save(false)
+			}
+		}
+	case configDeleteBlockMsg:
+		if msg.idx < len(m.cfg.Blocks) {
+			config.RemoveBlock(m.cfg, msg.idx)
+			if m.blockCursor >= len(m.cfg.Blocks) && m.blockCursor > 0 {
+				m.blockCursor--
+			}
+			m = m.keepCursorVisible()
+			m.paramCursor = 0
+		}
+	case configDeleteParamMsg:
+		if msg.block < len(m.cfg.Blocks) {
+			blk := &m.cfg.Blocks[msg.block]
+			if idx := paramTokenIdx(blk, msg.param); idx >= 0 {
+				config.RemoveParamAt(blk, idx)
+				m.cfg.Modified = true
+				if m.paramCursor >= len(paramTokens(*blk)) && m.paramCursor > 0 {
+					m.paramCursor--
 				}
 			}
 		}
+	case configOverwriteMsg:
+		return m.save(true)
 	}
 	return m, nil
+}
+
+// The answers to the editor's questions, run when the user says yes.
+type (
+	configDeleteBlockMsg struct{ idx int }
+	configDeleteParamMsg struct{ block, param int }
+	configOverwriteMsg   struct{}
+)
+
+// save writes the config; a file changed on disk since it was loaded is
+// written over only after the user says so.
+func (m configModel) save(overwrite bool) (configModel, tea.Cmd) {
+	err := app.SaveConfig(m.cfg, m.historyDir, overwrite)
+	switch {
+	case errors.Is(err, config.ErrChangedOnDisk):
+		return m, askConfirm("the config changed on disk since it was loaded. Overwrite it with this version?",
+			"overwrite", func() tea.Msg { return configOverwriteMsg{} })
+	case errors.Is(err, config.ErrPruneFailed):
+		cause := strings.TrimPrefix(err.Error(), config.ErrPruneFailed.Error()+": ")
+		return m, tea.Batch(showStatus(statusNotice, "saved, but old config backups could not be removed: "+cause), reloadCmd())
+	case err != nil:
+		return m, showStatus(statusError, "save failed: "+err.Error())
+	}
+	return m, tea.Batch(showStatus(statusSuccess, "saved"), reloadCmd())
 }
 
 func (m configModel) updateEdit(msg tea.KeyMsg) (configModel, tea.Cmd) {
@@ -950,20 +902,6 @@ func (m configModel) view() string {
 	return sb.String()
 }
 
-// confirmPrompt is the pending delete question, shown in the message area; the
-// keys that answer it are in the hints right below.
-func (m configModel) confirmPrompt() string {
-	switch {
-	case m.confirmDeleteBlock:
-		return "delete host " + kit.StripControl(m.cfg.Blocks[m.blockCursor].Pattern) + "?"
-	case m.confirmDeleteParam:
-		return "delete this parameter?"
-	case m.confirmOverwrite:
-		return "the config changed on disk since it was loaded. Overwrite it with this version?"
-	}
-	return ""
-}
-
 // paneWidths returns the widths of the Hosts and Parameters panes.
 func (m configModel) paneWidths() (leftW, rightW int) {
 	leftW = (m.width - 3) * 3 / 10
@@ -1127,7 +1065,7 @@ func paramValueParts(t config.Token, w int) (value, comment string) {
 
 func (m configModel) filterWidth() int { return max(m.width-5, 20) }
 
-func (m configModel) inputLine() string {
+func (m configModel) inputLine(int) string {
 	switch {
 	case m.cfg == nil:
 		return ""
@@ -1245,4 +1183,54 @@ func (m configModel) renderParams(width int) string {
 	}
 
 	return sb.String()
+}
+
+// ── screen ───────────────────────────────────────────────────────────────────
+
+func (m configModel) setSize(w, h int) screen {
+	m.width, m.height = w, h
+	return m.syncScroll()
+}
+
+func (m configModel) handle(msg tea.Msg) (screen, tea.Cmd) {
+	next, cmd := m.update(msg)
+	return next.syncScroll(), cmd
+}
+
+func (m configModel) bindings() []key.Binding {
+	enter, cancel := kit.KeySubmit.Bind("confirm"), kit.KeyCancel.Bind("cancel")
+	switch {
+	case m.cfg == nil:
+		return []key.Binding{key.NewBinding(key.WithKeys("n"), key.WithHelp("n", "create config"))}
+	case m.filtering:
+		return []key.Binding{kit.KeySubmit.Bind("keep filter"), kit.KeyCancel.Bind("clear")}
+	case m.addingBlock, m.renamingBlock, m.editing:
+		return []key.Binding{enter, cancel}
+	case m.addingParam:
+		return []key.Binding{kit.KeyFields.Bind("field"), enter, cancel}
+	case m.paneRight:
+		return []key.Binding{kit.KeyMove.Bind("move"), kit.KeyAdd.Bind("add"), kit.KeyEdit.Bind("edit"),
+			kit.KeyToggle.Bind("toggle"), kit.KeyDelete.Bind("delete"), kit.KeyBack.Bind("hosts"), kit.KeySave.Bind("save")}
+	}
+	return []key.Binding{kit.KeyMove.Bind("move"), kit.KeyOpen.Bind("params"), kit.KeyFilter.Bind("filter"),
+		kit.KeyAdd.Bind("add"), kit.KeyDelete.Bind("delete"), kit.KeySave.Bind("save"), kit.KeyAct.Bind("rename"),
+		kit.KeyMoveItem.Bind("move host"), kit.KeyCopy.Bind("copy")}
+}
+
+func (m configModel) capturing() bool { return m.isBusy() }
+
+func (m configModel) summary() string { return "" }
+
+// refresh takes the config as the root has it: the same one with the
+// cursors kept, or a new one after the SSH directory changed.
+func (m configModel) refresh(d *appData) screen {
+	switch {
+	case d.sshDir != m.sshDir:
+		n := newConfigModel(d.cfg, d.sshDir, d.historyDir)
+		n.width, n.height = m.width, m.height
+		return n.syncScroll()
+	case d.cfg != m.cfg:
+		return m.withConfig(d.cfg).syncScroll()
+	}
+	return m
 }

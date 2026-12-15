@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"filippo.io/age"
+	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/gateway-of-last-resort/keyward/internal/app"
@@ -22,34 +23,10 @@ type backupModel struct {
 	vaultDir      string
 	identity      age.Identity
 
-	promptStep backupStep
-
 	backups       []string // paths of the existing backup files, newest first
 	cursor        int      // selected backup index
 	offset        int      // first visible row; see scrollOffset
-	confirmDelete bool
-	restoreTarget string // backup path pending restore confirmation (stepConfirm)
-	configUnsaved bool   // the config editor holds edits a restore would drop
-}
-
-type backupStep int
-
-const (
-	stepIdle    backupStep = iota // showing menu
-	stepConfirm                   // prompting for restore confirmation
-)
-
-func (m backupModel) hints() string {
-	nav := "tab / shift+tab  switch screens"
-	switch m.promptStep {
-	case stepConfirm:
-		return "y  confirm restore  ·  n / esc  cancel"
-	default:
-		if m.confirmDelete {
-			return "d  confirm delete  ·  esc  cancel"
-		}
-		return "↑/↓  navigate  ·  b  backup  ·  r  restore  ·  d  delete  ·  esc  back  ·  " + nav
-	}
+	configUnsaved bool     // the config editor holds edits a restore would drop
 }
 
 func newBackupModel(sshDir, vaultDir string, identity age.Identity) backupModel {
@@ -66,17 +43,15 @@ func newBackupModel(sshDir, vaultDir string, identity age.Identity) backupModel 
 // should never be in rather than prompting for a password.
 var errVaultLocked = errors.New("vault is locked; restart keyward and unlock it")
 
+// backupDeletedMsg reports a backup removed from the vault.
+type backupDeletedMsg struct{}
+
 func (m backupModel) update(msg tea.Msg) (backupModel, tea.Cmd) {
 	switch msg := msg.(type) {
-	case backupResultMsg:
-		return m.handleResult(msg), nil
+	case backupDeletedMsg:
+		return m, tea.Batch(showStatus(statusSuccess, "backup deleted"), reloadCmd())
 	case tea.KeyMsg:
-		switch m.promptStep {
-		case stepIdle:
-			return m.updateIdle(msg)
-		case stepConfirm:
-			return m.updateConfirm(msg)
-		}
+		return m.updateIdle(msg)
 	}
 	return m, nil
 }
@@ -85,68 +60,51 @@ func (m backupModel) updateIdle(msg tea.KeyMsg) (backupModel, tea.Cmd) {
 	switch msg.String() {
 	case "up", "k":
 		if len(m.backups) > 0 {
-			m.confirmDelete = false
 			m.cursor = (m.cursor - 1 + len(m.backups)) % len(m.backups)
 		}
 	case "down", "j":
 		if len(m.backups) > 0 {
-			m.confirmDelete = false
 			m.cursor = (m.cursor + 1) % len(m.backups)
 		}
 	case "b":
 		if m.identity == nil {
 			return m, showStatus(statusError, errVaultLocked.Error())
 		}
-		return m, m.runBackupDirect("")
+		return m, runBusy("creating a backup", m.runBackupDirect(""))
 	case "r":
 		if len(m.backups) == 0 {
 			return m, showStatus(statusNotice, "no backups found in "+app.BackupDir(m.vaultDir))
 		}
+		if m.identity == nil {
+			return m, showStatus(statusError, errVaultLocked.Error())
+		}
 		// Restore overwrites files in ~/.ssh irreversibly, so it always asks
 		// to confirm the backup under the cursor first.
-		m.confirmDelete = false
-		m.restoreTarget = m.backups[m.cursor]
-		m.promptStep = stepConfirm
+		target := m.backups[m.cursor]
+		return m, askConfirm(m.restoreQuestion(target), "restore",
+			runBusy("restoring from "+filepath.Base(target), m.runBackupDirect(target)))
 	case "d":
 		if len(m.backups) > 0 {
-			if !m.confirmDelete {
-				m.confirmDelete = true
-			} else {
-				m.confirmDelete = false
-				if err := app.DeleteBackup(m.vaultDir, m.backups[m.cursor]); err != nil {
-					return m, showStatus(statusError, err.Error())
+			path, vaultDir := m.backups[m.cursor], m.vaultDir
+			return m, askConfirm("delete backup "+filepath.Base(path)+"?", "delete", func() tea.Msg {
+				if err := app.DeleteBackup(vaultDir, path); err != nil {
+					return errMsg{err}
 				}
-				m.backups = listBackups(m.vaultDir)
-				if m.cursor >= len(m.backups) && m.cursor > 0 {
-					m.cursor--
-				}
-				return m, showStatus(statusSuccess, "backup deleted")
-			}
-		}
-	case "esc":
-		if m.confirmDelete {
-			m.confirmDelete = false
-		} else {
-			return m, navigate(ScreenKeys)
+				return backupDeletedMsg{}
+			})
 		}
 	}
 	return m, nil
 }
 
-// updateConfirm handles the restore confirmation prompt. Only an explicit "y"
-// proceeds; anything else cancels back to the menu without touching ~/.ssh.
-func (m backupModel) updateConfirm(msg tea.KeyMsg) (backupModel, tea.Cmd) {
-	switch msg.String() {
-	case "y", "Y":
-		m.promptStep = stepIdle
-		if m.identity == nil {
-			return m, showStatus(statusError, errVaultLocked.Error())
-		}
-		return m, m.runBackupDirect(m.restoreTarget)
-	default:
-		m.promptStep = stepIdle
-		return m, nil
+// restoreQuestion asks before a restore overwrites the SSH directory.
+func (m backupModel) restoreQuestion(target string) string {
+	q := fmt.Sprintf("restore from %s? This overwrites files in %s and cannot be undone.",
+		filepath.Base(target), m.sshDir)
+	if m.configUnsaved {
+		q += " Unsaved changes in the config editor will be lost."
 	}
+	return q
 }
 
 // runBackupDirect creates or restores a backup using the already-loaded identity.
@@ -187,16 +145,6 @@ type backupResultMsg struct {
 	msg      string
 	err      error
 	restored bool
-}
-
-// handleResult returns the screen to its menu after a backup or restore; the
-// root model shows the outcome in the message area.
-func (m backupModel) handleResult(r backupResultMsg) backupModel {
-	m.promptStep = stepIdle
-	if r.err == nil {
-		m.backups = listBackups(m.vaultDir)
-	}
-	return m
 }
 
 func (m backupModel) view() string {
@@ -244,23 +192,6 @@ func (m backupModel) syncScroll() backupModel {
 	return m
 }
 
-// confirmPrompt is the pending delete or restore question, shown in the message
-// area; the keys that answer it are in the hints right below.
-func (m backupModel) confirmPrompt() string {
-	switch {
-	case m.promptStep == stepConfirm:
-		q := fmt.Sprintf("restore from %s? This overwrites files in %s and cannot be undone.",
-			filepath.Base(m.restoreTarget), m.sshDir)
-		if m.configUnsaved {
-			q += " Unsaved changes in the config editor will be lost."
-		}
-		return q
-	case m.promptStep == stepIdle && m.confirmDelete:
-		return "delete backup " + filepath.Base(m.backups[m.cursor]) + "?"
-	}
-	return ""
-}
-
 // listBackups returns the paths of the vault's backups, newest first.
 func listBackups(vaultDir string) []string {
 	var out []string
@@ -268,4 +199,38 @@ func listBackups(vaultDir string) []string {
 		out = append(out, b.Path)
 	}
 	return out
+}
+
+// ── screen ───────────────────────────────────────────────────────────────────
+
+func (m backupModel) setSize(w, h int) screen {
+	m.width, m.height = w, h
+	return m.syncScroll()
+}
+
+func (m backupModel) handle(msg tea.Msg) (screen, tea.Cmd) {
+	next, cmd := m.update(msg)
+	return next.syncScroll(), cmd
+}
+
+func (m backupModel) bindings() []key.Binding {
+	return []key.Binding{kit.KeyMove.Bind("move"), key.NewBinding(key.WithKeys("b"), key.WithHelp("b", "backup")),
+		kit.KeyAct.Bind("restore"), kit.KeyDelete.Bind("delete")}
+}
+
+func (m backupModel) capturing() bool { return false }
+
+func (m backupModel) inputLine(int) string { return "" }
+
+func (m backupModel) summary() string { return fmt.Sprintf("%d backups", len(m.backups)) }
+
+func (m backupModel) refresh(d *appData) screen {
+	var paths []string
+	for _, b := range d.backups {
+		paths = append(paths, b.Path)
+	}
+	m.backups, m.identity, m.sshDir, m.vaultDir = paths, d.identity, d.sshDir, d.vaultDir
+	m.configUnsaved = d.cfg != nil && d.cfg.Modified
+	m.cursor = min(m.cursor, max(len(m.backups)-1, 0))
+	return m.syncScroll()
 }

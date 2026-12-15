@@ -1,0 +1,169 @@
+package ui
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/charmbracelet/bubbles/key"
+	"github.com/charmbracelet/lipgloss"
+
+	"github.com/gateway-of-last-resort/keyward/internal/ui/kit"
+)
+
+// chromeRows is what the frame takes from its rows besides the body: the
+// header (tabs and a rule) and the hints bar (a rule and the hints). The
+// borders are counted in frameRows.
+const chromeRows = 4
+
+// frameRows is the rows inside the border. The frame is one row shorter than
+// the terminal, and its border takes a row above and below.
+func (m Model) frameRows() int { return max(m.height-3, 0) }
+
+// tooSmall reports whether the terminal is below the smallest size keyward
+// draws in. A size not reported yet (0) is not too small.
+func (m Model) tooSmall() bool {
+	return m.width > 0 && m.height > 0 && (m.width < minWidth || m.height < minHeight)
+}
+
+// View satisfies tea.Model.
+func (m Model) View() string {
+	if m.tooSmall() {
+		return m.tooSmallView()
+	}
+	header := m.header()
+	hints := m.hintsBar()
+	message := m.messageLines()
+
+	rows := m.frameRows() - len(header) - len(hints)
+	if len(message) > 0 {
+		rows -= len(message) + 1
+	}
+	var body []string
+	if m.helpOpen {
+		body = m.helpView()
+	} else {
+		body = strings.Split(strings.TrimRight(m.viewTop(), "\n"), "\n")
+	}
+	lines := append([]string{}, header...)
+	lines = append(lines, body...)
+	for i := len(body); i < rows; i++ {
+		lines = append(lines, "")
+	}
+	if len(message) > 0 {
+		lines = append(lines, "")
+		lines = append(lines, message...)
+	}
+	lines = append(lines, hints...)
+	return frameStyle.Render(strings.Join(lines, "\n"))
+}
+
+func (m Model) viewTop() string {
+	switch m.active {
+	case ScreenSetup:
+		return m.setupView.view()
+	case ScreenUnlock:
+		return m.unlockView.view()
+	}
+	return m.top().view()
+}
+
+// tooSmallView asks for a larger window instead of drawing a broken frame.
+func (m Model) tooSmallView() string {
+	w := max(m.width-2, 1)
+	text := []string{
+		"",
+		fmt.Sprintf("terminal is %dx%d, keyward needs at least %dx%d", m.width, m.height, minWidth, minHeight),
+		"make the window larger or press q to quit",
+		"",
+	}
+	var lines []string
+	for _, t := range text {
+		for _, l := range kit.Wrap(t, max(w-4, 1)) {
+			lines = append(lines, kit.FitRight("  "+l, w))
+		}
+	}
+	if max(m.height-3, 1) < len(lines) {
+		lines = lines[:max(m.height-3, 1)]
+	}
+	return frameStyle.Width(w).Render(strings.Join(lines, "\n"))
+}
+
+// header is the tabs line, with the screen's summary at its right end when it
+// fits, and the rule under it. Before the vault is open there are no tabs.
+func (m Model) header() []string {
+	w := m.innerWidth()
+	rule := titleSepStyle.Render(strings.Repeat("─", w))
+	left := " " + titleAppStyle.Render("Keyward") + "  "
+	if !isTab(m.active) {
+		return []string{left, rule}
+	}
+	for _, s := range tabScreens {
+		if s == m.active {
+			left += tabActiveStyle.Render(tabLabels[s])
+		} else {
+			left += tabInactiveStyle.Render(tabLabels[s])
+		}
+	}
+	if sum := m.top().summary(); sum != "" {
+		if gap := w - lipgloss.Width(left) - lipgloss.Width(sum) - 1; gap >= 2 {
+			left += strings.Repeat(" ", gap) + titleRightStyle.Render(sum)
+		}
+	}
+	return []string{left, rule}
+}
+
+// globalBindings are the keys that work on every tab while nothing captures
+// them; they give way first when the hints do not fit.
+func globalBindings() []key.Binding {
+	return []key.Binding{kit.KeyQuit.Bind("quit"), kit.KeyTabs.Bind("screens")}
+}
+
+// hintsBar is the rule and the hint line at the bottom of the frame.
+func (m Model) hintsBar() []string {
+	w := m.innerWidth()
+	rule := statusSepStyle.Render(strings.Repeat("─", w))
+	style := statusBarStyle
+	var line string
+	switch {
+	case m.busy != "":
+		line = "working, ctrl+c quits"
+	case m.confirm != nil:
+		// The answer keys read together with the question above them.
+		style = warnMsgStyle
+		line = kit.Hints([]key.Binding{kit.KeyYes.Bind(m.confirm.yes), kit.KeyNo.Bind("cancel")}, nil, w-1)
+	case m.helpOpen:
+		line = kit.Hints([]key.Binding{kit.KeyBack.Bind("close")}, nil, w-1)
+	case m.active == ScreenSetup:
+		line = kit.Hints(m.setupView.bindings(), nil, w-1)
+	case m.active == ScreenUnlock:
+		line = kit.Hints(m.unlockView.bindings(), nil, w-1)
+	default:
+		top := m.top()
+		if top.capturing() {
+			line = kit.Hints(top.bindings(), nil, w-1)
+		} else {
+			line = kit.Hints(append(top.bindings(), globalBindings()...), []key.Binding{kit.KeyHelp.Bind("keys")}, w-1)
+		}
+	}
+	return []string{rule, style.Render(kit.FitRight(" "+line, w))}
+}
+
+// helpView lists every key of the screen on top, then the ones that work
+// everywhere.
+func (m Model) helpView() []string {
+	top := m.top()
+	keys := top.bindings()
+	if hb, ok := top.(helpBinder); ok {
+		keys = hb.helpBindings()
+	}
+	everywhere := []key.Binding{
+		kit.KeyTabs.Bind("next / previous screen"),
+		kit.KeyJump.Bind("go to screen"),
+		kit.KeyHelp.Bind("this help"),
+		kit.KeyQuit.Bind("quit"),
+	}
+	return kit.Help([]kit.HelpSection{
+		{Title: "Keys on " + tabLabels[m.active], Keys: keys},
+		{Title: "Everywhere", Keys: everywhere},
+	}, m.innerWidth())
+}

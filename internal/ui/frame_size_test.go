@@ -94,14 +94,19 @@ func TestFrame_FitsTheTerminal(t *testing.T) {
 			return m
 		}
 	}
-	goTo := func(s Screen, idx int) step {
+	goTo := func(s Screen) step {
 		return func(t *testing.T, m Model) Model {
-			m, _ = m.navigate(navigateMsg{to: s, keyIndex: idx})
+			m, _ = m.navigate(navigateMsg{to: s})
 			return m
 		}
 	}
-	then := func(a, b step) step {
-		return func(t *testing.T, m Model) Model { return b(t, a(t, m)) }
+	then := func(steps ...step) step {
+		return func(t *testing.T, m Model) Model {
+			for _, s := range steps {
+				m = s(t, m)
+			}
+			return m
+		}
 	}
 	status := func(text string) step {
 		return func(t *testing.T, m Model) Model {
@@ -118,46 +123,59 @@ func TestFrame_FitsTheTerminal(t *testing.T) {
 			return m
 		}
 	}
-	end := strings.Repeat("down ", 40)
+	busy := func(t *testing.T, m Model) Model {
+		next, _ := m.Update(busyMsg{label: strings.Repeat("restoring a backup with a long name ", 5), token: 1})
+		return next.(Model)
+	}
+	unsaved := func(t *testing.T, m Model) Model {
+		m.cfg.Modified = true
+		return m
+	}
+	end := strings.Fields(strings.Repeat("down ", 40))
 	long := "/Users/someone/Downloads/projects/archive/old-laptop/.ssh/id_ed25519_backup_2019"
+	detail := then(goTo(ScreenKeys), keysTo("down", "enter"))
 
 	screens := []struct {
 		name string
 		do   step
 	}{
-		{"keys", goTo(ScreenKeys, 0)},
-		{"keys at the end", then(goTo(ScreenKeys, 0), keysTo(strings.Fields(end)...))},
-		{"keys searching", then(goTo(ScreenKeys, 0), keysTo("/", "d"))},
-		{"keys import long path", then(goTo(ScreenKeys, 0), then(keysTo("i"), typeText(long)))},
-		{"keys searching long", then(goTo(ScreenKeys, 0), then(keysTo("/"), typeText(long)))},
-		{"keys long filter", then(goTo(ScreenKeys, 0), then(keysTo("/"), then(typeText(long), keysTo("enter"))))},
-		{"config long filter", then(goTo(ScreenConfig, 0), then(keysTo("/"), typeText(long)))},
-		{"config long filter applied", then(goTo(ScreenConfig, 0), then(keysTo("/"), then(typeText(long), keysTo("enter"))))},
-		{"keys long error", then(goTo(ScreenKeys, 0), status(strings.Repeat("a long error message ", 20)))},
-		{"detail", goTo(ScreenDetail, 1)},
-		{"detail unrecognized", goTo(ScreenDetail, 0)},
-		{"detail delete prompt", then(goTo(ScreenDetail, 0), keysTo("d"))},
-		{"detail rotate form", then(goTo(ScreenDetail, 1), keysTo("r"))},
-		{"detail edit", then(goTo(ScreenDetail, 1), keysTo("e"))},
-		{"audit", goTo(ScreenAudit, 0)},
-		{"audit at the end", then(goTo(ScreenAudit, 0), keysTo(strings.Fields(end)...))},
-		{"config", goTo(ScreenConfig, 0)},
-		{"config params", then(goTo(ScreenConfig, 0), keysTo("enter"))},
-		{"config at the end", then(goTo(ScreenConfig, 0), keysTo(strings.Fields(end)...))},
-		{"config filter", then(goTo(ScreenConfig, 0), keysTo("/", "s"))},
-		{"generate", goTo(ScreenGenerate, 0)},
-		{"generate rsa", then(goTo(ScreenGenerate, 0), keysTo("right"))},
-		{"known hosts", goTo(ScreenKnownHosts, 0)},
-		{"known hosts at the end", then(goTo(ScreenKnownHosts, 0), keysTo(strings.Fields(end)...))},
-		{"detail scrolled to the end", then(goTo(ScreenDetail, 1), keysTo(strings.Fields(end)...))},
-		{"backup", goTo(ScreenBackup, 0)},
-		{"backup at the end", then(goTo(ScreenBackup, 0), keysTo(strings.Fields(end)...))},
-		{"settings", goTo(ScreenSettings, 0)},
-		{"settings password", then(goTo(ScreenSettings, 0), keysTo("enter", "enter", "enter", "enter"))},
-		{"settings missing ssh dir", then(goTo(ScreenSettings, 0), then(keysTo("down", "enter", "ctrl+u"),
-			then(typeText("/"+strings.Repeat("no-such-directory/", 8)), keysTo("enter"))))},
+		{"keys", goTo(ScreenKeys)},
+		{"keys at the end", then(goTo(ScreenKeys), keysTo(end...))},
+		{"keys searching", then(goTo(ScreenKeys), keysTo("/", "d"))},
+		{"keys import long path", then(goTo(ScreenKeys), keysTo("i"), typeText(long))},
+		{"keys searching long", then(goTo(ScreenKeys), keysTo("/"), typeText(long))},
+		{"keys long filter", then(goTo(ScreenKeys), keysTo("/"), typeText(long), keysTo("enter"))},
+		{"keys long error", then(goTo(ScreenKeys), status(strings.Repeat("a long error message ", 20)))},
+		{"keys help", then(goTo(ScreenKeys), keysTo("?"))},
+		{"generate", then(goTo(ScreenKeys), keysTo("a"))},
+		{"generate rsa", then(goTo(ScreenKeys), keysTo("a", "right"))},
+		{"detail", detail},
+		{"detail unrecognized", then(goTo(ScreenKeys), keysTo("enter"))},
+		{"detail delete question", then(goTo(ScreenKeys), keysTo("enter", "d"))},
+		{"detail rotate form", then(detail, keysTo("r"))},
+		{"detail edit", then(detail, keysTo("e"))},
+		{"detail scrolled to the end", then(detail, keysTo(end...))},
+		{"audit", goTo(ScreenAudit)},
+		{"audit at the end", then(goTo(ScreenAudit), keysTo(end...))},
+		{"config", goTo(ScreenConfig)},
+		{"config params", then(goTo(ScreenConfig), keysTo("enter"))},
+		{"config at the end", then(goTo(ScreenConfig), keysTo(end...))},
+		{"config filter", then(goTo(ScreenConfig), keysTo("/", "s"))},
+		{"config long filter", then(goTo(ScreenConfig), keysTo("/"), typeText(long))},
+		{"config long filter applied", then(goTo(ScreenConfig), keysTo("/"), typeText(long), keysTo("enter"))},
+		{"config quit question", then(goTo(ScreenConfig), unsaved, keysTo("q"))},
+		{"known hosts", goTo(ScreenKnownHosts)},
+		{"known hosts at the end", then(goTo(ScreenKnownHosts), keysTo(end...))},
+		{"known hosts forget question", then(goTo(ScreenKnownHosts), keysTo("d"))},
+		{"backup", goTo(ScreenBackup)},
+		{"backup at the end", then(goTo(ScreenBackup), keysTo(end...))},
+		{"backup busy", then(goTo(ScreenBackup), busy)},
+		{"settings", goTo(ScreenSettings)},
+		{"settings password", then(goTo(ScreenSettings), keysTo("enter", "enter", "enter", "enter"))},
+		{"settings missing ssh dir", then(goTo(ScreenSettings), keysTo("down", "enter", "ctrl+u"),
+			typeText("/"+strings.Repeat("no-such-directory/", 8)), keysTo("enter"))},
 	}
-	sizes := [][2]int{{80, 24}, {100, 30}, {118, 40}}
+	sizes := [][2]int{{80, 24}, {100, 30}, {140, 40}, {220, 60}}
 
 	for _, size := range sizes {
 		for _, sc := range screens {
@@ -180,10 +198,41 @@ func TestFrame_FitsTheTerminal(t *testing.T) {
 	}
 }
 
+// Below the smallest size the frame is replaced by a notice that fits, and
+// only q (or ctrl+c) does anything.
+func TestFrame_TooSmall(t *testing.T) {
+	for _, size := range [][2]int{{79, 24}, {80, 23}, {40, 10}} {
+		m := crowdedModel(t)
+		next, _ := m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		m = next.(Model)
+		v := m.View()
+		if !strings.Contains(strings.Join(strings.Fields(strings.NewReplacer("│", " ", "╭", " ", "╮", " ", "╰", " ", "╯", " ", "─", " ").Replace(v)), " "), "keyward needs at least 80x24") {
+			t.Errorf("%dx%d: no notice:\n%s", size[0], size[1], v)
+		}
+		lines := strings.Split(v, "\n")
+		if len(lines) > size[1] {
+			t.Errorf("%dx%d: notice is %d rows", size[0], size[1], len(lines))
+		}
+		for _, l := range lines {
+			if lipgloss.Width(l) > size[0] {
+				t.Errorf("%dx%d: notice row is %d wide: %q", size[0], size[1], lipgloss.Width(l), l)
+			}
+		}
+		if after, _ := sendRoot(t, m, "tab"); after.active != m.active {
+			t.Errorf("%dx%d: tab switched screens behind the notice", size[0], size[1])
+		}
+		if _, cmd := m.Update(k("q")); cmd == nil {
+			t.Errorf("%dx%d: q should quit", size[0], size[1])
+		}
+	}
+}
+
 func TestDetail_ScrollsWhenTallerThanTheScreen(t *testing.T) {
 	m := crowdedModel(t)
 	next, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
-	m, _ = next.(Model).navigate(navigateMsg{to: ScreenDetail, keyIndex: 1})
+	m, _ = next.(Model).navigate(navigateMsg{to: ScreenKeys})
+	m, _ = sendRoot(t, m, "down")
+	m, _ = sendRoot(t, m, "enter")
 	if v := m.View(); !strings.Contains(v, "Algorithm") || strings.Contains(v, "fix:") {
 		t.Fatalf("detail should open at the top:\n%s", v)
 	}
@@ -201,8 +250,8 @@ func TestDetail_ScrollsWhenTallerThanTheScreen(t *testing.T) {
 	}
 }
 
-// At 80 columns the hint bar keeps every key of the screen; only the
-// navigation hints may give way.
+// At 80 columns the hint bar keeps the keys that matter on each screen, and
+// always the ? that lists the rest.
 func TestHints_KeepScreenKeysAt80(t *testing.T) {
 	cases := []struct {
 		name string
@@ -210,18 +259,18 @@ func TestHints_KeepScreenKeysAt80(t *testing.T) {
 		keys []string
 		want []string
 	}{
-		{"keys", ScreenKeys, nil, []string{"enter detail", "/ search", "i import", "q quit"}},
-		{"detail", ScreenDetail, nil, []string{"c copy pubkey", "d delete", "esc back"}},
-		{"config hosts", ScreenConfig, nil, []string{"/ find", "c copy", "r rename", "J/K move", "s save"}},
-		{"config params", ScreenConfig, []string{"enter"}, []string{"a add", "e edit", "t toggle", "d delete", "esc back", "s save"}},
-		{"known hosts", ScreenKnownHosts, nil, []string{"d forget", "esc back"}},
-		{"backup", ScreenBackup, nil, []string{"b backup", "r restore", "d delete", "esc back"}},
+		{"keys", ScreenKeys, nil, []string{"enter open", "/ filter", "a new key", "i import", "? keys"}},
+		{"detail", ScreenKeys, []string{"down", "enter"}, []string{"c copy pubkey", "d delete", "esc back", "? keys"}},
+		{"config hosts", ScreenConfig, nil, []string{"/ filter", "s save", "? keys"}},
+		{"config params", ScreenConfig, []string{"enter"}, []string{"a add", "e edit", "t toggle", "s save", "? keys"}},
+		{"known hosts", ScreenKnownHosts, nil, []string{"d forget", "? keys"}},
+		{"backup", ScreenBackup, nil, []string{"b backup", "r restore", "d delete", "? keys"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			m := crowdedModel(t)
 			next, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
-			m, _ = next.(Model).navigate(navigateMsg{to: tc.to, keyIndex: 1})
+			m, _ = next.(Model).navigate(navigateMsg{to: tc.to})
 			for _, key := range tc.keys {
 				m, _ = sendRoot(t, m, key)
 			}

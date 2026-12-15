@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/gateway-of-last-resort/keyward/internal/app"
@@ -21,7 +22,6 @@ type knownHostsModel struct {
 	offset        int // first visible row; see scrollOffset
 	sshDir        string
 	path          string
-	confirmForget bool
 }
 
 func newKnownHostsModel(entries []knownhosts.Entry, sshDir, path string) knownHostsModel {
@@ -56,12 +56,10 @@ func (m knownHostsModel) update(msg tea.Msg) (knownHostsModel, tea.Cmd) {
 	case tea.KeyMsg:
 		switch msg.String() {
 		case "up", "k":
-			m.confirmForget = false
 			if m.cursor > 0 {
 				m.cursor--
 			}
 		case "down", "j":
-			m.confirmForget = false
 			if m.cursor < len(m.entries)-1 {
 				m.cursor++
 			}
@@ -69,18 +67,8 @@ func (m knownHostsModel) update(msg tea.Msg) (knownHostsModel, tea.Cmd) {
 			if len(m.entries) == 0 {
 				return m, nil
 			}
-			if !m.confirmForget {
-				m.confirmForget = true
-				return m, nil
-			}
-			m.confirmForget = false
-			return m, forgetHostCmd(m.path, m.entries[m.cursor])
-		case "esc":
-			if m.confirmForget {
-				m.confirmForget = false
-				return m, nil
-			}
-			return m, navigate(ScreenKeys)
+			e := m.entries[m.cursor]
+			return m, askConfirm(fmt.Sprintf("forget %s?", khHostLabel(e)), "forget", forgetHostCmd(m.path, e))
 		}
 	}
 	return m, nil
@@ -94,24 +82,6 @@ func (m knownHostsModel) listRows() int { return max(m.height-3, 1) }
 func (m knownHostsModel) syncScroll() knownHostsModel {
 	m.offset = scrollOffset(m.offset, m.cursor, m.listRows(), len(m.entries))
 	return m
-}
-
-// hints returns the status-bar key hints, switching to the answer keys while a
-// forget is pending.
-func (m knownHostsModel) hints() string {
-	if m.confirmForget {
-		return "d  confirm forget  ·  esc  cancel"
-	}
-	return screenHint(ScreenKnownHosts)
-}
-
-// confirmPrompt is the pending forget question, shown in the message area; the
-// keys that answer it are in the hints right below.
-func (m knownHostsModel) confirmPrompt() string {
-	if !m.confirmForget || m.cursor >= len(m.entries) {
-		return ""
-	}
-	return fmt.Sprintf("forget %s?", khHostLabel(m.entries[m.cursor]))
 }
 
 // khHostLabel returns a short display label for an entry's host field.
@@ -196,4 +166,32 @@ func (m knownHostsModel) renderRow(e knownhosts.Entry, selected bool) string {
 		return selectedRow(body)
 	}
 	return "  " + body
+}
+
+// ── screen ───────────────────────────────────────────────────────────────────
+
+func (m knownHostsModel) setSize(w, h int) screen {
+	m.width, m.height = w, h
+	return m.syncScroll()
+}
+
+func (m knownHostsModel) handle(msg tea.Msg) (screen, tea.Cmd) {
+	next, cmd := m.update(msg)
+	return next.syncScroll(), cmd
+}
+
+func (m knownHostsModel) bindings() []key.Binding {
+	return []key.Binding{kit.KeyMove.Bind("move"), kit.KeyDelete.Bind("forget")}
+}
+
+func (m knownHostsModel) capturing() bool { return false }
+
+func (m knownHostsModel) inputLine(int) string { return "" }
+
+func (m knownHostsModel) summary() string { return fmt.Sprintf("%d entries", len(m.entries)) }
+
+func (m knownHostsModel) refresh(d *appData) screen {
+	m.entries, m.sshDir, m.path = d.knownHosts, d.sshDir, app.KnownHostsPath(d.sshDir)
+	m.cursor = min(m.cursor, max(len(m.entries)-1, 0))
+	return m.syncScroll()
 }

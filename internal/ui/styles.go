@@ -10,9 +10,6 @@ import (
 	"github.com/gateway-of-last-resort/keyward/internal/ui/kit"
 )
 
-// contentWidth is the standard render width for all screens.
-const contentWidth = 120
-
 // ── Theme ────────────────────────────────────────────────────────────────────
 
 // th is the theme in use, kept in step with the kit's by applyTheme.
@@ -128,8 +125,7 @@ func buildStyles() {
 	titleAppStyle = plain().Bold(true).Foreground(th.Text)
 	titleRightStyle = plain().Foreground(th.Faint)
 	titleSepStyle = plain().Foreground(th.Border)
-	tabActiveStyle = plain().Bold(true).Foreground(th.Accent).
-		BorderStyle(lipgloss.NormalBorder()).BorderBottom(true).BorderForeground(th.Accent).Padding(0, 1)
+	tabActiveStyle = plain().Bold(true).Foreground(th.Accent).Background(th.SelBg).Padding(0, 1)
 	tabInactiveStyle = plain().Foreground(th.Faint).Padding(0, 1)
 	statusSepStyle = plain().Foreground(th.Border)
 	statusBarStyle = plain().Foreground(th.Faint)

@@ -14,7 +14,7 @@ import (
 
 func TestNav_TabCyclesForward(t *testing.T) {
 	m := Model{active: ScreenKeys}
-	want := []Screen{ScreenAudit, ScreenConfig, ScreenGenerate, ScreenKnownHosts, ScreenBackup, ScreenSettings, ScreenKeys}
+	want := []Screen{ScreenAudit, ScreenConfig, ScreenKnownHosts, ScreenBackup, ScreenSettings, ScreenKeys}
 	for i, w := range want {
 		m, _ = sendRoot(t, m, "tab")
 		if m.active != w {
@@ -58,34 +58,36 @@ func TestFullProgram_DrillIntoDetailAndBack(t *testing.T) {
 	m := fullModel(t)
 
 	m, _ = sendRoot(t, m, "enter")
-	if m.active != ScreenDetail {
-		t.Fatalf("enter on a key should open Detail, active = %v", m.active)
-	}
+	topIs[keyDetailModel](t, m)
 	if strings.TrimSpace(m.View()) == "" {
 		t.Error("detail screen rendered an empty view")
 	}
+	// The details belong to the Keys tab: another tab and back keeps them.
+	m, _ = sendRoot(t, m, "tab")
+	m, _ = sendRoot(t, m, "shift+tab")
+	topIs[keyDetailModel](t, m)
 
 	m, _ = sendRoot(t, m, "esc")
+	if m.active != ScreenKeys || len(m.layers[ScreenKeys]) != 0 {
+		t.Fatalf("esc from the details should close them, active = %v", m.active)
+	}
+	m, _ = sendRoot(t, m, "esc")
 	if m.active != ScreenKeys {
-		t.Fatalf("esc from Detail should return to Keys, active = %v", m.active)
+		t.Fatal("esc on a tab goes nowhere")
 	}
 }
 
 func TestNav_QQuitsFromKeys(t *testing.T) {
 	m := Model{active: ScreenKeys}
-	next, cmd := m.Update(k("q"))
-	_, cmd = next.Update(runCmd(cmd))
+	_, cmd := m.Update(k("q"))
 	if _, ok := runCmd(cmd).(tea.QuitMsg); !ok {
 		t.Fatalf("q on keys screen should quit; got %T", runCmd(cmd))
 	}
 }
 
 func TestQuit_AsksAboutUnsavedConfig(t *testing.T) {
-	press := func(m Model, key string) (Model, tea.Cmd) {
+	send := func(m Model, key string) (Model, tea.Cmd) {
 		next, cmd := m.Update(k(key))
-		if msg, ok := runCmd(cmd).(quitMsg); ok {
-			next, cmd = next.(Model).Update(msg)
-		}
 		return next.(Model), cmd
 	}
 	quits := func(cmd tea.Cmd) bool {
@@ -97,23 +99,30 @@ func TestQuit_AsksAboutUnsavedConfig(t *testing.T) {
 		t.Run(first, func(t *testing.T) {
 			m := fullModel(t)
 			m.cfg.Modified = true
-			m, cmd := press(m, first)
+			m, cmd := send(m, first)
 			if quits(cmd) || !strings.Contains(m.View(), "unsaved changes") {
 				t.Fatalf("%s with unsaved config edits should ask first:\n%s", first, m.View())
 			}
-			m, cmd = press(m, "j")
-			if quits(cmd) || strings.Contains(m.View(), "unsaved changes") {
-				t.Fatalf("any other key should cancel the question:\n%s", m.View())
+			m, cmd = send(m, "j")
+			if quits(cmd) || !strings.Contains(m.View(), "unsaved changes") {
+				t.Fatalf("a key other than y or n leaves the question open:\n%s", m.View())
 			}
-			m, _ = press(m, first)
-			if _, cmd = press(m, first); !quits(cmd) {
-				t.Fatalf("a second %s should quit", first)
+			m, cmd = send(m, "n")
+			if quits(cmd) || strings.Contains(m.View(), "unsaved changes") {
+				t.Fatalf("n withdraws the question:\n%s", m.View())
+			}
+			m, _ = send(m, first)
+			if _, cmd = send(m, "y"); !quits(cmd) {
+				t.Fatal("y quits")
+			}
+			if _, cmd = send(m, "ctrl+c"); !quits(cmd) {
+				t.Fatal("ctrl+c while the question is open quits")
 			}
 		})
 	}
 
 	m := fullModel(t)
-	if _, cmd := press(m, "q"); !quits(cmd) {
+	if _, cmd := send(m, "q"); !quits(cmd) {
 		t.Fatal("q without unsaved edits should quit at once")
 	}
 }
@@ -222,7 +231,7 @@ func TestStatus_MessageAreaLayout(t *testing.T) {
 			if strings.Trim(rows[i-1], "│ ") != "" {
 				t.Errorf("no blank row above the message: %q", rows[i-1])
 			}
-			if !strings.Contains(rows[i+maxStatusLines+1], "navigate") {
+			if !strings.Contains(rows[i+maxStatusLines+1], "move") {
 				t.Errorf("hints are not right below the message: %q", rows[i+maxStatusLines+1])
 			}
 			return
@@ -236,22 +245,22 @@ func TestStatus_MessageAreaLayout(t *testing.T) {
 func TestStatus_ConfirmationInMessageArea(t *testing.T) {
 	cfg, dir := loadConfig(t)
 	m := Model{active: ScreenConfig, cfg: cfg, sshDir: dir, width: 100, height: 30}
-	m, _ = m.navigate(navigateMsg{to: ScreenConfig})
-	next, _ := m.Update(k("d"))
-	m = next.(Model)
+	m.cfgEditor = newConfigModel(cfg, dir, t.TempDir())
+	m = m.propagateSize()
+	m, _ = sendRoot(t, m, "d")
 
 	if area := strings.Join(m.messageLines(), "\n"); !strings.Contains(area, "⚠  delete host *?") || strings.Contains(area, "press") {
 		t.Fatalf("delete prompt in the message area = %q, want just the question", area)
 	}
-	if hints := m.statusBar(); !strings.Contains(hints, "d  confirm delete host") {
+	if hints := strings.Join(m.hintsBar(), " "); !strings.Contains(hints, "y delete") {
 		t.Errorf("hints do not show the answer keys: %q", hints)
 	}
-	if strings.Contains(m.cfgEditor.view(), "delete host?") {
+	if strings.Contains(m.cfgEditor.view(), "delete host") {
 		t.Error("delete prompt still rendered inside the config screen")
 	}
-	next, _ = m.Update(k("esc"))
-	if next.(Model).messageLines() != nil {
-		t.Error("cancelling the delete should clear the prompt")
+	m, _ = sendRoot(t, m, "esc")
+	if m.messageLines() != nil || len(m.cfg.Blocks) != len(cfg.Blocks) {
+		t.Error("cancelling the delete should clear the prompt and keep the host")
 	}
 }
 
@@ -267,14 +276,14 @@ func TestStatus_JoinedErrorAndGutter(t *testing.T) {
 	if lines := m.messageLines(); len(lines) != 1 || !strings.HasPrefix(lines[0], " ✗  ") {
 		t.Errorf("message area = %q, want one line starting with a gutter column", lines)
 	}
-	if hints := strings.Split(m.statusBar(), "\n")[1]; !strings.HasPrefix(hints, " ") {
+	if hints := m.hintsBar()[1]; !strings.HasPrefix(hints, " ") {
 		t.Errorf("hints touch the frame: %q", hints)
 	}
 }
 
 // A later success of the same kind of action replaces the error it left.
 func TestStatus_SuccessReplacesError(t *testing.T) {
-	m := Model{active: ScreenDetail, width: 100, height: 30}
+	m := Model{active: ScreenKeys, width: 100, height: 30}
 	next, _ := m.Update(errMsg{errors.New("could not add key to agent")})
 	m = next.(Model)
 	next, _ = m.Update(agentAddedMsg{})

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -110,7 +111,7 @@ func (m generateModel) update(msg tea.Msg) (generateModel, tea.Cmd) {
 		m.inputs[inPass].SetValue("")
 		m.inputs[inPassConf].SetValue("")
 		key := msg.key
-		return m, func() tea.Msg { return keyGeneratedMsg{key: key} }
+		return m, tea.Batch(popLayer(), func() tea.Msg { return keyGeneratedMsg{key: key} })
 
 	case tea.KeyMsg:
 		if m.submitting {
@@ -118,10 +119,10 @@ func (m generateModel) update(msg tea.Msg) (generateModel, tea.Cmd) {
 		}
 		switch msg.String() {
 		case "esc":
-			return m, navigate(ScreenKeys)
-		case "down":
+			return m, popLayer()
+		case "down", "tab":
 			m = m.moveFocus(1)
-		case "up":
+		case "up", "shift+tab":
 			m = m.moveFocus(-1)
 		case "left", "right", " ":
 			m = m.toggleCurrent(msg.String())
@@ -358,4 +359,29 @@ func (m generateModel) view() string {
 	sb.WriteString("\n\n  " + dimStyle.Render("press enter on last field to generate"))
 
 	return sb.String()
+}
+
+// ── screen ───────────────────────────────────────────────────────────────────
+
+func (m generateModel) setSize(w, h int) screen {
+	m.width, m.height = w, h
+	return m
+}
+
+func (m generateModel) handle(msg tea.Msg) (screen, tea.Cmd) { return m.update(msg) }
+
+func (m generateModel) bindings() []key.Binding {
+	return []key.Binding{kit.KeyFields.Bind("field"), kit.KeySpace.Bind("toggle"),
+		kit.KeySubmit.Bind("next / generate"), kit.KeyCancel.Bind("cancel")}
+}
+
+func (m generateModel) capturing() bool { return true }
+
+func (m generateModel) inputLine(int) string { return "" }
+
+func (m generateModel) summary() string { return "" }
+
+func (m generateModel) refresh(d *appData) screen {
+	m.sshDir = d.sshDir
+	return m
 }

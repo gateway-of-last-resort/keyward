@@ -13,6 +13,7 @@ import (
 	"github.com/gateway-of-last-resort/keyward/internal/audit"
 	"github.com/gateway-of-last-resort/keyward/internal/config"
 	"github.com/gateway-of-last-resort/keyward/internal/keys"
+	"github.com/gateway-of-last-resort/keyward/internal/knownhosts"
 )
 
 // Snapshot is what the screens show, read in one pass.
@@ -21,12 +22,19 @@ type Snapshot struct {
 	Keys   []keys.Key
 	Config *config.Config // nil when sshDir has no readable config
 	Report audit.AuditReport
+
+	KnownHosts []knownhosts.Entry
+	// KnownHostsErr is why known_hosts could not be read; the rest of the
+	// snapshot is still good.
+	KnownHostsErr error
+	Backups       []Backup
 }
 
-// Load reads the keys and the config in sshDir and audits them. A config that
-// is missing or cannot be parsed leaves Config nil; a key directory that cannot
-// be read is an error, so a caller can keep what it showed before.
-func Load(sshDir string) (Snapshot, error) {
+// Load reads the keys and the config in sshDir and audits them, and reads
+// known_hosts and the vault's backup list. A config that is missing or cannot
+// be parsed leaves Config nil; a key directory that cannot be read is an
+// error, so a caller can keep what it showed before.
+func Load(sshDir, vaultDir string) (Snapshot, error) {
 	ks, err := keys.Parse(sshDir)
 	if err != nil {
 		return Snapshot{SSHDir: sshDir}, err
@@ -35,7 +43,12 @@ func Load(sshDir string) (Snapshot, error) {
 	if c, err := config.ParseFile(filepath.Join(sshDir, "config")); err == nil {
 		cfg = &c
 	}
-	return Snapshot{SSHDir: sshDir, Keys: ks, Config: cfg, Report: audit.Run(ks, cfg, sshDir)}, nil
+	s := Snapshot{SSHDir: sshDir, Keys: ks, Config: cfg, Report: audit.Run(ks, cfg, sshDir)}
+	s.KnownHosts, s.KnownHostsErr = LoadKnownHosts(sshDir)
+	if vaultDir != "" {
+		s.Backups = ListBackups(vaultDir)
+	}
+	return s, nil
 }
 
 // Field names a form field an operation's failure is about.

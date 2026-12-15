@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"filippo.io/age"
+	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/gateway-of-last-resort/keyward/internal/app"
 	"github.com/gateway-of-last-resort/keyward/internal/storage"
+	"github.com/gateway-of-last-resort/keyward/internal/ui/kit"
 )
 
 // vaultReadyMsg is emitted after a successful master key init or unlock.
@@ -302,4 +304,12 @@ func (m unlockModel) view() string {
 
 	sb.WriteString("\n  " + dimStyle.Render("enter  unlock vault"))
 	return sb.String()
+}
+
+func (m setupModel) bindings() []key.Binding {
+	return []key.Binding{kit.KeyFields.Bind("field"), kit.KeySubmit.Bind("next / create vault")}
+}
+
+func (m unlockModel) bindings() []key.Binding {
+	return []key.Binding{kit.KeySubmit.Bind("unlock")}
 }

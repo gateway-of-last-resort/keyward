@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"filippo.io/age"
+
+	"github.com/gateway-of-last-resort/keyward/internal/app"
 	"github.com/gateway-of-last-resort/keyward/internal/storage"
 	"github.com/gateway-of-last-resort/keyward/pkg/crypto"
 )
@@ -69,77 +72,64 @@ func TestRestore_ReloadsStore(t *testing.T) {
 func TestRestorePrompt_MentionsUnsavedConfig(t *testing.T) {
 	m := fullModel(t)
 	m.cfg.Modified = true
-	m, _ = m.navigate(navigateMsg{to: ScreenBackup})
-	m.backupView.promptStep, m.backupView.restoreTarget = stepConfirm, "b.tar.age"
-	if p := m.prompt(); !strings.Contains(p, "Unsaved changes in the config editor") {
-		t.Fatalf("restore prompt = %q", p)
+	m = m.refreshAll()
+	if q := m.backupView.restoreQuestion("b.tar.age"); !strings.Contains(q, "Unsaved changes in the config editor") {
+		t.Fatalf("restore question = %q", q)
 	}
+}
+
+func backupScreen(t *testing.T, names ...string) Model {
+	t.Helper()
+	vaultDir := t.TempDir()
+	if err := writeDummyBackups(filepath.Join(vaultDir, "backups"), names...); err != nil {
+		t.Fatal(err)
+	}
+	id, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := Model{active: ScreenBackup, sshDir: t.TempDir(), vaultDir: vaultDir, identity: id, width: 100, height: 30,
+		backups: app.ListBackups(vaultDir)}
+	return m.refreshAll()
 }
 
 // Restore acts on the backup under the cursor; the list shows no numbers and
 // marks the selected row with the accent bar like every other list.
 func TestBackup_RestoreUsesCursor(t *testing.T) {
-	vaultDir := t.TempDir()
-	backupsDir := filepath.Join(vaultDir, "backups")
-	if err := writeDummyBackups(backupsDir, "a.tar.age", "b.tar.age"); err != nil {
-		t.Fatal(err)
-	}
-	m := newBackupModel(t.TempDir(), vaultDir, nil)
-	m.width, m.height = 80, 20
-	m, _ = m.update(k("down"))
-
-	view := m.view()
+	m := press(t, backupScreen(t, "a.tar.age", "b.tar.age"), "down")
+	view := m.backupView.view()
 	if strings.Contains(view, "1.") || strings.Contains(view, "2.") {
 		t.Errorf("backup list should not be numbered:\n%s", view)
 	}
-	selected := filepath.Base(m.backups[1])
+	selected := filepath.Base(m.backupView.backups[1])
 	for _, line := range strings.Split(view, "\n") {
 		if strings.Contains(line, selected) && !strings.HasPrefix(line, "▎") {
 			t.Errorf("selected backup row lacks the accent bar: %q", line)
 		}
 	}
-
-	m, cmd := m.update(k("r"))
-	if cmd != nil || m.promptStep != stepConfirm || m.restoreTarget != m.backups[1] {
-		t.Fatalf("r should ask to confirm the selected backup; step=%v target=%q", m.promptStep, m.restoreTarget)
+	m = press(t, m, "r")
+	if m.confirm == nil || !strings.Contains(m.confirm.question, selected) {
+		t.Fatalf("r should ask about the selected backup %s; question = %+v", selected, m.confirm)
 	}
 }
 
-// Restore must not touch ~/.ssh without an explicit confirmation: r lands on
-// stepConfirm; only "y" proceeds, anything else cancels.
+// Restore must not touch ~/.ssh without an explicit yes: r asks, n drops the
+// question, other keys do nothing, and only y runs the restore.
 func TestBackup_RestoreRequiresConfirmation(t *testing.T) {
-	vaultDir := t.TempDir()
-	backupsDir := filepath.Join(vaultDir, "backups")
-	if err := writeDummyBackups(backupsDir, "a.tar.age", "b.tar.age"); err != nil {
-		t.Fatal(err)
+	m := press(t, backupScreen(t, "a.tar.age", "b.tar.age"), "r")
+	if m.confirm == nil {
+		t.Fatal("r must ask before restoring")
 	}
-	m := newBackupModel(t.TempDir(), vaultDir, nil)
-	m, cmd := m.update(k("r"))
-
-	// r must NOT restore straight away: it asks to confirm.
-	if m.promptStep != stepConfirm {
-		t.Fatalf("expected stepConfirm after selection; got %v", m.promptStep)
+	m = press(t, m, "x", "d")
+	if m.confirm == nil || m.status.level == statusError && m.status.text != "" {
+		t.Fatal("keys other than y and n must leave the question open and run nothing")
 	}
-	if cmd != nil {
-		t.Fatalf("no command should run before confirmation; got %#v", runCmd(cmd))
+	m = press(t, m, "n")
+	if m.confirm != nil || m.status.text != "" {
+		t.Fatalf("n cancels without running anything; status = %q", m.status.text)
 	}
-	if m.restoreTarget == "" {
-		t.Fatal("restoreTarget should hold the chosen backup path")
-	}
-
-	// A non-y key cancels back to the menu without restoring.
-	cancelled, cmd := m.update(k("n"))
-	if cancelled.promptStep != stepIdle {
-		t.Fatalf("n should cancel to stepIdle; got %v", cancelled.promptStep)
-	}
-	if cmd != nil {
-		t.Fatalf("cancel must not run a command; got %#v", runCmd(cmd))
-	}
-
-	// "y" without an unlocked identity reports the locked vault instead of
-	// restoring; the screen is only reachable after unlock.
-	_, cmd = m.update(k("y"))
-	if msg, ok := runCmd(cmd).(statusMsg); !ok || msg.level != statusError {
-		t.Fatalf("y with a locked vault should only report an error; got %#v", runCmd(cmd))
+	m = press(t, m, "r", "y")
+	if m.status.level != statusError || !strings.Contains(m.status.text, "restore failed") {
+		t.Fatalf("y runs the restore (which fails on the dummy archive): %q", m.status.text)
 	}
 }

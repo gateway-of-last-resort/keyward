@@ -8,24 +8,27 @@ import (
 	"github.com/gateway-of-last-resort/keyward/internal/config"
 )
 
-// A save over a file that another program changed must ask first; a second "s"
-// overwrites, anything else backs out without writing.
+// A save over a file that another program changed must ask first; y
+// overwrites, n or esc backs out without writing.
 func TestConfig_SaveAsksBeforeOverwritingExternalChange(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 
-	edit := func(t *testing.T) (configModel, string) {
+	edit := func(t *testing.T) (Model, string) {
 		t.Helper()
 		cfg, dir := loadConfig(t)
 		path := filepath.Join(dir, "config")
-		m := newConfigModel(cfg, dir, t.TempDir())
+		m := Model{active: ScreenConfig, sshDir: dir, vaultDir: t.TempDir(), cfg: cfg, width: 100, height: 30}
+		m.cfgEditor = newConfigModel(cfg, dir, t.TempDir())
+		m = m.propagateSize()
 		config.AddBlock(cfg, "mine")
+		cfg.Modified = true
 		if err := os.WriteFile(path, []byte("Host edited-elsewhere\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		m, _ = m.update(k("s"))
-		if !m.confirmOverwrite || m.confirmPrompt() == "" {
+		m = press(t, m, "s")
+		if m.confirm == nil {
 			t.Fatal("save over an external change should ask to confirm")
 		}
 		if got, _ := os.ReadFile(path); string(got) != "Host edited-elsewhere\n" {
@@ -36,8 +39,8 @@ func TestConfig_SaveAsksBeforeOverwritingExternalChange(t *testing.T) {
 
 	t.Run("esc cancels", func(t *testing.T) {
 		m, path := edit(t)
-		m, _ = m.update(k("esc"))
-		if m.confirmOverwrite {
+		m = press(t, m, "esc")
+		if m.confirm != nil {
 			t.Error("esc should withdraw the question")
 		}
 		if got, _ := os.ReadFile(path); string(got) != "Host edited-elsewhere\n" {
@@ -48,15 +51,15 @@ func TestConfig_SaveAsksBeforeOverwritingExternalChange(t *testing.T) {
 		}
 	})
 
-	t.Run("second s overwrites", func(t *testing.T) {
+	t.Run("y overwrites", func(t *testing.T) {
 		m, path := edit(t)
-		m, _ = m.update(k("s"))
-		if m.confirmOverwrite || m.cfg.Modified {
-			t.Fatalf("confirmOverwrite=%v Modified=%v after the confirmed save", m.confirmOverwrite, m.cfg.Modified)
+		want := string(config.Serialize(m.cfg))
+		m = press(t, m, "y")
+		if m.confirm != nil || m.cfg.Modified {
+			t.Fatalf("question=%v Modified=%v after the confirmed save", m.confirm, m.cfg.Modified)
 		}
-		got, _ := os.ReadFile(path)
-		if string(got) != string(config.Serialize(m.cfg)) {
-			t.Errorf("file = %q, want the editor's version", got)
+		if got, _ := os.ReadFile(path); string(got) != want {
+			t.Errorf("file = %q, want the editor's version %q", got, want)
 		}
 	})
 }
