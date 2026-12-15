@@ -270,7 +270,7 @@ func listBackups(vaultDir string) []string {
 	var out []string
 	for i := len(entries) - 1; i >= 0; i-- {
 		e := entries[i]
-		if !e.IsDir() && strings.HasSuffix(e.Name(), ".tar.age") {
+		if storage.IsBackupFile(e) {
 			out = append(out, filepath.Join(dir, e.Name()))
 		}
 	}

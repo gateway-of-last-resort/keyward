@@ -214,6 +214,18 @@ const (
 	maxRestoreFileSize = 64 << 20 // 64 MiB
 )
 
+// IsBackupFile reports whether a directory entry is a backup archive. An
+// empty .tar.age is the name a backup reserved before a crash cut it short:
+// it holds nothing, so it must neither be offered nor push a real backup
+// out of the kept few.
+func IsBackupFile(e os.DirEntry) bool {
+	if e.IsDir() || !strings.HasSuffix(e.Name(), ".tar.age") {
+		return false
+	}
+	info, err := e.Info()
+	return err == nil && info.Size() > 0
+}
+
 // pruneBackups removes the oldest .tar.age files in dir, keeping at most max.
 // It returns any os.Remove failures joined together rather than swallowing them,
 // so the caller can report that stale backups still linger.
@@ -224,7 +236,7 @@ func pruneBackups(dir string, max int) error {
 	}
 	var files []string
 	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), ".tar.age") {
+		if IsBackupFile(e) {
 			files = append(files, filepath.Join(dir, e.Name()))
 		}
 	}

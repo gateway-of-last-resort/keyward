@@ -3,6 +3,7 @@ package storage_test
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -795,6 +796,39 @@ func TestBackup_LeavesOutWorkingFiles(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(into); len(entries) != 0 {
 		t.Errorf("restore wrote working files: %v", entries)
+	}
+}
+
+// An empty .tar.age is a name reserved by a backup that never finished. It
+// must not count toward the five kept backups and push real ones out.
+func TestCreateBackup_EmptyPlaceholdersDoNotCount(t *testing.T) {
+	sshDir, vaultDir := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(sshDir, "id_ed25519"), []byte("key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	backups := filepath.Join(vaultDir, "backups")
+	if err := os.MkdirAll(backups, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 4; i++ {
+		name := filepath.Join(backups, fmt.Sprintf("2000-01-0%d_00-00-00.tar.age", i))
+		if err := os.WriteFile(name, []byte("archive"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		empty := filepath.Join(backups, fmt.Sprintf("2000-02-0%d_00-00-00.tar.age", i))
+		if err := os.WriteFile(empty, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := storage.CreateBackup(sshDir, vaultDir, newIdentity(t)); err != nil {
+		t.Fatalf("CreateBackup: %v", err)
+	}
+	for i := 1; i <= 4; i++ {
+		name := filepath.Join(backups, fmt.Sprintf("2000-01-0%d_00-00-00.tar.age", i))
+		if _, err := os.Stat(name); err != nil {
+			t.Errorf("real backup %s was pruned: %v", filepath.Base(name), err)
+		}
 	}
 }
 
