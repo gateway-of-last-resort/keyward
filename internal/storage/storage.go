@@ -228,6 +228,13 @@ func Update(s *Store, fingerprint string, fn func(*KeyMetadata)) error {
 	}
 
 	fn(&meta)
+	// Save writes nil as null; the format has always had empty lists.
+	if meta.Tags == nil {
+		meta.Tags = []string{}
+	}
+	if meta.LinkedHosts == nil {
+		meta.LinkedHosts = []string{}
+	}
 	s.Keys[fingerprint] = meta
 	return nil
 }

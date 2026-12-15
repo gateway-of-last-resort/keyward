@@ -580,6 +580,27 @@ func TestUpdate_ModifiesMetadata(t *testing.T) {
 	}
 }
 
+// Clearing the tags hands Update a nil slice; it must still be stored as an
+// empty list, as Put stores it, not written out as null.
+func TestUpdate_KeepsEmptyLists(t *testing.T) {
+	s := &storage.Store{Keys: make(map[string]storage.KeyMetadata)}
+	if err := storage.Put(s, testMeta("SHA256:upd2")); err != nil {
+		t.Fatal(err)
+	}
+	if err := storage.Update(s, "SHA256:upd2", func(m *storage.KeyMetadata) {
+		m.Tags, m.LinkedHosts = nil, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := storage.Get(*s, "SHA256:upd2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Tags == nil || got.LinkedHosts == nil {
+		t.Errorf("Tags %#v, LinkedHosts %#v: want empty lists", got.Tags, got.LinkedHosts)
+	}
+}
+
 func TestUpdate_Errors(t *testing.T) {
 	s := &storage.Store{Keys: make(map[string]storage.KeyMetadata)}
 	noop := func(m *storage.KeyMetadata) {}
