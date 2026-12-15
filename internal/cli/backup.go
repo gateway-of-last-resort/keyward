@@ -1,8 +1,10 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,6 +35,12 @@ func cmdBackup(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "backup: unexpected argument %q\n", arg)
 			return 2
 		}
+		// An unset variable in a script ("--out $DEST") must not quietly
+		// leave the backup only in the vault.
+		if (arg == "--out" || strings.HasPrefix(arg, "--out=")) && strings.TrimSpace(outPath) == "" {
+			fmt.Fprintln(stderr, "backup: --out needs a path")
+			return 2
+		}
 	}
 
 	sshDir, vaultDir, err := resolveDirs()
@@ -55,8 +63,11 @@ func cmdBackup(args []string, stdout, stderr io.Writer) int {
 	defer crypto.ZeroBytes(password)
 
 	identity, err := crypto.LoadMasterKey(masterKeyPath, string(password))
-	if err != nil {
-		fmt.Fprintf(stderr, "keyward: cannot unlock vault (wrong password?): %v\n", err)
+	if errors.Is(err, crypto.ErrWrongPassword) {
+		fmt.Fprintln(stderr, "keyward: cannot unlock vault: wrong master password")
+		return 1
+	} else if err != nil {
+		fmt.Fprintf(stderr, "keyward: cannot unlock vault: %v\n", err)
 		return 1
 	}
 
@@ -105,5 +116,12 @@ func copyToOut(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	return fsutil.WriteAtomic(dst, data, 0600)
+	err = fsutil.WriteAtomic(dst, data, 0600)
+	// The path in the error is the temporary file next to dst, which the
+	// user never named.
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) {
+		return pathErr.Err
+	}
+	return err
 }

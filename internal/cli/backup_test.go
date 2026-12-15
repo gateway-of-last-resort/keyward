@@ -71,8 +71,36 @@ func TestBackup_WrongPassword(t *testing.T) {
 	if code != 1 {
 		t.Fatalf("exit = %d, want 1", code)
 	}
-	if !strings.Contains(errb.String(), "unlock") {
-		t.Errorf("stderr = %q, want an unlock error", errb.String())
+	if got := errb.String(); got != "keyward: cannot unlock vault: wrong master password\n" {
+		t.Errorf("stderr = %q, want one plain unlock error", got)
+	}
+}
+
+// An empty --out (an unset variable in a script) must fail, not leave the
+// backup only in the vault; a failed copy names what the user asked for, not
+// the temporary file next to it.
+func TestBackup_OutErrors(t *testing.T) {
+	home := setupVault(t, "pw")
+	t.Setenv("KEYWARD_PASSWORD", "pw")
+	missing := filepath.Join(home, "no-such-dir", "x.tar.age")
+
+	for _, tt := range []struct {
+		args    []string
+		code    int
+		want    string
+		notWant string
+	}{
+		{[]string{"backup", "--out", ""}, 2, "--out needs a path", ""},
+		{[]string{"backup", "--out="}, 2, "--out needs a path", ""},
+		{[]string{"backup", "--out", missing}, 1, "copy to " + missing + " failed", ".tmp-"},
+	} {
+		var stdout, stderr bytes.Buffer
+		if code := Run("v", tt.args, &stdout, &stderr); code != tt.code {
+			t.Errorf("%q: exit = %d, want %d (stderr %q)", tt.args, code, tt.code, stderr.String())
+		}
+		if !strings.Contains(stderr.String(), tt.want) || tt.notWant != "" && strings.Contains(stderr.String(), tt.notWant) {
+			t.Errorf("%q: stderr = %q, want %q without %q", tt.args, stderr.String(), tt.want, tt.notWant)
+		}
 	}
 }
 
