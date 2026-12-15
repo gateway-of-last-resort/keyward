@@ -308,3 +308,13 @@ func TestImportKey_ForceFailureKeepsExistingKey(t *testing.T) {
 		})
 	}
 }
+
+// Importing into a missing SSH directory names the directory instead of
+// failing with a raw open error on the key file inside it.
+func TestImportKey_MissingDestDir(t *testing.T) {
+	dest := filepath.Join(t.TempDir(), ".ssh")
+	_, err := keys.ImportKey(dest, makeSourceKey(t, "id_k"), keys.ImportOptions{})
+	if !errors.Is(err, keys.ErrDirNotFound) {
+		t.Errorf("err = %v, want ErrDirNotFound", err)
+	}
+}

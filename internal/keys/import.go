@@ -35,6 +35,12 @@ func ImportKey(destDir, srcPath string, opts ImportOptions) (Key, error) {
 	// has already expanded it for the CLI).
 	srcPath = ExpandTilde(srcPath)
 
+	if info, err := os.Stat(destDir); errors.Is(err, os.ErrNotExist) {
+		return Key{}, fmt.Errorf("%w: %s", ErrDirNotFound, destDir)
+	} else if err == nil && !info.IsDir() {
+		return Key{}, fmt.Errorf("%w: %s is not a directory", ErrDirNotFound, destDir)
+	}
+
 	data, err := os.ReadFile(srcPath)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
