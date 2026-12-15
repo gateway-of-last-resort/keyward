@@ -7,9 +7,9 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/gateway-of-last-resort/keyward/internal/app"
 	"github.com/gateway-of-last-resort/keyward/internal/audit"
 	"github.com/gateway-of-last-resort/keyward/internal/keys"
+	"github.com/gateway-of-last-resort/keyward/internal/ui/kit"
 )
 
 // keyListModel renders the main key list screen.
@@ -147,7 +147,7 @@ func (m keyListModel) updateSearch(msg tea.KeyMsg) (keyListModel, tea.Cmd) {
 	var cmd tea.Cmd
 	m.searchInput.Focus()
 	m.searchInput, cmd = m.searchInput.Update(msg)
-	m.searchOff = fieldOffset(m.searchOff, m.searchInput.Position(), len([]rune(m.searchInput.Value())), m.searchWidth())
+	m.searchOff = kit.InputOffset(m.searchOff, m.searchInput.Position(), len([]rune(m.searchInput.Value())), m.searchWidth())
 	if q := m.searchInput.Value(); q != m.query {
 		m.query = q
 		m.cursor = 0
@@ -176,7 +176,7 @@ func (m keyListModel) updateImport(msg tea.KeyMsg) (keyListModel, tea.Cmd) {
 	var cmd tea.Cmd
 	m.importInput.Focus()
 	m.importInput, cmd = m.importInput.Update(msg)
-	m.importOff = fieldOffset(m.importOff, m.importInput.Position(), len([]rune(m.importInput.Value())), m.importWidth())
+	m.importOff = kit.InputOffset(m.importOff, m.importInput.Position(), len([]rune(m.importInput.Value())), m.importWidth())
 	m.importPath = m.importInput.Value()
 	return m, cmd
 }
@@ -195,10 +195,10 @@ func (m keyListModel) listRows() int { return max(m.height-3, 1) }
 func (m keyListModel) inputLine() string {
 	switch {
 	case m.importing:
-		return labelStyle.Render("import key:") + " " + fieldView(m.importInput, m.importOff, m.importWidth()) +
+		return labelStyle.Render("import key:") + " " + kit.InputView(m.importInput, m.importOff, m.importWidth()) +
 			dimStyle.Render("   (path to a private key · enter · esc)")
 	case m.searching:
-		return labelStyle.Render("/") + " " + fieldView(m.searchInput, m.searchOff, m.searchWidth())
+		return labelStyle.Render("/") + " " + kit.InputView(m.searchInput, m.searchOff, m.searchWidth())
 	case m.query != "":
 		return filterNote(m.query, m.width)
 	}
@@ -215,7 +215,7 @@ func (m keyListModel) searchWidth() int { return max(m.width-5, 20) }
 func filterNote(query string, width int) string {
 	const hint = "   (/ to edit · esc clear)"
 	room := width - 1 - len("filter: ") - len([]rune(hint))
-	return dimStyle.Render("filter: " + fitLeft(query, max(room, 8)) + hint)
+	return dimStyle.Render("filter: " + kit.FitLeft(query, max(room, 8)) + hint)
 }
 
 // syncScroll stores the scroll window for the current cursor.
@@ -277,11 +277,11 @@ func (m keyListModel) view() string {
 func (m keyListModel) renderRow(item visibleItem, selected bool) string {
 	// IdentityPath falls back to the public path so the row is never nameless.
 
-	name := fitLeft(safeDisplay(item.key.IdentityPath()), m.nameWidth())
-	algo := pad(item.key.Algorithm, colAlgo)
-	bits := pad("-", colBits)
+	name := kit.FitLeft(kit.StripControl(item.key.IdentityPath()), m.nameWidth())
+	algo := kit.Pad(item.key.Algorithm, colAlgo)
+	bits := kit.Pad("-", colBits)
 	if item.key.BitSize > 0 {
-		bits = pad(fmt.Sprintf("%d", item.key.BitSize), colBits)
+		bits = kit.Pad(fmt.Sprintf("%d", item.key.BitSize), colBits)
 	}
 
 	var statusStr string
@@ -307,50 +307,4 @@ func (m keyListModel) renderRow(item visibleItem, selected bool) string {
 		return selectedRow(body)
 	}
 	return "  " + body
-}
-
-// fitLeft shortens s to n runes, prefixing with "…" if truncated.
-func fitLeft(s string, n int) string {
-	if n <= 1 {
-		return s
-	}
-	runes := []rune(s)
-	if len(runes) <= n {
-		return s
-	}
-	return "…" + string(runes[len(runes)-(n-1):])
-}
-
-// safeDisplay strips control characters from a string that came straight off
-// disk, so it can be rendered without corrupting the screen.
-//
-// Config tokens keep their raw line byte-for-byte so the file round-trips
-// exactly, which means a CRLF file carries a trailing '\r'. Printing that resets
-// the cursor to column 0 and overwrites the row already drawn there, and since
-// the panes are joined line by line, the damage spills into the neighbouring
-// pane. An escape sequence in a key comment or file name would be worse (OSC 52
-// rewrites the clipboard), so the whole control range goes, C1 included. Tabs
-// become one space rather than vanishing, so words in a comment do not glue
-// together.
-func safeDisplay(s string) string { return app.StripControl(s) }
-
-// fitRight shortens s to n runes, appending "…" if truncated (keeps the head).
-func fitRight(s string, n int) string {
-	if n <= 1 {
-		return s
-	}
-	runes := []rune(s)
-	if len(runes) <= n {
-		return s
-	}
-	return string(runes[:n-1]) + "…"
-}
-
-// pad right-pads s to width w.
-func pad(s string, w int) string {
-	runes := []rune(s)
-	if len(runes) >= w {
-		return string(runes[:w])
-	}
-	return s + strings.Repeat(" ", w-len(runes))
 }

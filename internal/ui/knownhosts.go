@@ -9,6 +9,7 @@ import (
 
 	"github.com/gateway-of-last-resort/keyward/internal/app"
 	"github.com/gateway-of-last-resort/keyward/internal/knownhosts"
+	"github.com/gateway-of-last-resort/keyward/internal/ui/kit"
 )
 
 // knownHostsModel renders the known_hosts viewer screen: a scrollable list of
@@ -122,9 +123,9 @@ func khHostLabel(e knownhosts.Entry) string {
 		return "(unknown)"
 	}
 	if len(e.Hosts) == 1 {
-		return safeDisplay(e.Hosts[0])
+		return kit.StripControl(e.Hosts[0])
 	}
-	return fmt.Sprintf("%s +%d", safeDisplay(e.Hosts[0]), len(e.Hosts)-1)
+	return fmt.Sprintf("%s +%d", kit.StripControl(e.Hosts[0]), len(e.Hosts)-1)
 }
 
 // --- known_hosts column widths ---
@@ -178,15 +179,15 @@ func (m knownHostsModel) view() string {
 
 func (m knownHostsModel) renderRow(e knownhosts.Entry, selected bool) string {
 	hostW, fpW := m.columns()
-	host := fitRight(khHostLabel(e), hostW)
-	keyType := pad(e.KeyType, khColType)
+	host := kit.FitRight(khHostLabel(e), hostW)
+	keyType := kit.Pad(e.KeyType, khColType)
 
 	fp := e.Fingerprint
 	if e.Marker != "" {
 		marker := "@" + e.Marker
-		fp = khMarkerStyle[e.Marker].Render(marker) + "  " + fitRight(fp, max(fpW-len(marker)-2, 2))
+		fp = khMarkerStyle[e.Marker].Render(marker) + "  " + kit.FitRight(fp, max(fpW-len(marker)-2, 2))
 	} else {
-		fp = fitRight(fp, fpW)
+		fp = kit.FitRight(fp, fpW)
 	}
 
 	body := fmt.Sprintf("%-*s  %-*s  %s", hostW, host, khColType, keyType, fp)

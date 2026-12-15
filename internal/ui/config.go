@@ -12,6 +12,7 @@ import (
 
 	"github.com/gateway-of-last-resort/keyward/internal/app"
 	"github.com/gateway-of-last-resort/keyward/internal/config"
+	"github.com/gateway-of-last-resort/keyward/internal/ui/kit"
 )
 
 // configModel renders the SSH config editor.
@@ -177,7 +178,7 @@ func (m configModel) update(msg tea.Msg) (configModel, tea.Cmd) {
 			// Parameters pane must not keep acting on a block it no longer shows.
 			if shown && m.blockCursor == before && m.cfgBlocks() == blocks {
 				cmd = tea.Batch(cmd, showStatus(statusNotice,
-					safeDisplay(m.cfg.Blocks[before].Pattern)+" no longer matches the filter"))
+					kit.StripControl(m.cfg.Blocks[before].Pattern)+" no longer matches the filter"))
 			}
 			m.paneRight = false
 			m.paramCursor = 0
@@ -586,7 +587,7 @@ func (m configModel) updateFilter(msg tea.KeyMsg) (configModel, tea.Cmd) {
 	}
 	var cmd tea.Cmd
 	m.filterInput, cmd = m.filterInput.Update(msg)
-	m.filterOff = fieldOffset(m.filterOff, m.filterInput.Position(), len([]rune(m.filterInput.Value())), m.filterWidth())
+	m.filterOff = kit.InputOffset(m.filterOff, m.filterInput.Position(), len([]rune(m.filterInput.Value())), m.filterWidth())
 	m.filter = strings.TrimSpace(m.filterInput.Value())
 	m.paramCursor = 0
 	return m.keepCursorVisible(), cmd
@@ -723,9 +724,9 @@ func issueMark(level config.ValidationLevel) string {
 // issueLine renders a finding as its own row, cut to width before styling.
 func issueLine(level config.ValidationLevel, text string, width int) string {
 	if level == config.LevelError {
-		return formErrorStyle.Render(fitRight("  ✗  "+text, width))
+		return formErrorStyle.Render(kit.FitRight("  ✗  "+text, width))
 	}
-	return warnMsgStyle.Render(fitRight("  ⚠  "+text, width))
+	return warnMsgStyle.Render(kit.FitRight("  ⚠  "+text, width))
 }
 
 // issueSummary is the count of findings shown next to the file name.
@@ -911,7 +912,7 @@ func (m configModel) view() string {
 		unsaved = "  " + unsavedStyle.Render("[unsaved]")
 	}
 	tail := unsaved + m.issueSummary()
-	path := fitLeft(safeDisplay(m.cfg.Path), m.width-4-len("SSH Config  ")-lipgloss.Width(tail))
+	path := kit.FitLeft(kit.StripControl(m.cfg.Path), m.width-4-len("SSH Config  ")-lipgloss.Width(tail))
 	sb.WriteString(sectionHeaderStyle.Width(m.width).Render(
 		"SSH Config  "+dimStyle.Render(path)+tail,
 	) + "\n\n")
@@ -954,7 +955,7 @@ func (m configModel) view() string {
 func (m configModel) confirmPrompt() string {
 	switch {
 	case m.confirmDeleteBlock:
-		return "delete host " + safeDisplay(m.cfg.Blocks[m.blockCursor].Pattern) + "?"
+		return "delete host " + kit.StripControl(m.cfg.Blocks[m.blockCursor].Pattern) + "?"
 	case m.confirmDeleteParam:
 		return "delete this parameter?"
 	case m.confirmOverwrite:
@@ -1053,21 +1054,21 @@ func (m configModel) renderBlocks(width int) string {
 			sb.WriteString(rowGutter(true) + m.renameInput.View() + "\n")
 		} else {
 			// A block with findings carries a mark after its name.
-			name, mark := safeDisplay(b.Pattern), ""
+			name, mark := kit.StripControl(b.Pattern), ""
 			if issues := m.issuesIn(&m.cfg.Blocks[i]); len(issues) > 0 {
 				level := config.LevelWarning
 				for _, r := range issues {
 					level = max(level, r.Level)
 				}
-				name, mark = fitRight(name, m.blockNameWidth()-2), " "+issueMark(level)
+				name, mark = kit.FitRight(name, m.blockNameWidth()-2), " "+issueMark(level)
 			}
-			name = fitRight(name, m.blockNameWidth())
+			name = kit.FitRight(name, m.blockNameWidth())
 			// Blocks sharing a pattern look alike, so each shows what sets it
 			// apart; without it reordering them changes nothing on screen.
 			hint := ""
 			if room := m.blockNameWidth() - len([]rune(name)) - len([]rune(mark)) - 2; shared[b.Pattern] > 1 && room >= 4 {
 				if h := blockHint(&m.cfg.Blocks[i]); h != "" {
-					hint = "  " + fitRight(safeDisplay(h), room)
+					hint = "  " + kit.FitRight(kit.StripControl(h), room)
 				}
 			}
 			var row string
@@ -1117,9 +1118,9 @@ func (m configModel) renderBlocks(width int) string {
 // paramValueParts fits a parameter's value, then as much of its trailing
 // comment as is left of a w columns wide window.
 func paramValueParts(t config.Token, w int) (value, comment string) {
-	value = fitRight(t.Value, w)
+	value = kit.FitRight(t.Value, w)
 	if room := w - len([]rune(value)); t.Comment != "" && room > 3 {
-		comment = fitRight(t.Comment, room)
+		comment = kit.FitRight(t.Comment, room)
 	}
 	return value, comment
 }
@@ -1131,9 +1132,9 @@ func (m configModel) inputLine() string {
 	case m.cfg == nil:
 		return ""
 	case m.filtering:
-		return labelStyle.Render("/") + " " + fieldView(m.filterInput, m.filterOff, m.filterWidth())
+		return labelStyle.Render("/") + " " + kit.InputView(m.filterInput, m.filterOff, m.filterWidth())
 	case m.filter != "":
-		return filterNote(safeDisplay(m.filter), m.width)
+		return filterNote(kit.StripControl(m.filter), m.width)
 	}
 	return ""
 }
@@ -1172,7 +1173,7 @@ func (m configModel) renderParams(width int) string {
 	for i := start; i < end; i++ {
 		t := tokens[i]
 		// Key and value are free text off disk, like the comment rows below.
-		t.Key, t.Value, t.Comment = safeDisplay(t.Key), safeDisplay(t.Value), safeDisplay(t.Comment)
+		t.Key, t.Value, t.Comment = kit.StripControl(t.Key), kit.StripControl(t.Value), kit.StripControl(t.Comment)
 		value, comment := paramValueParts(t, valueW)
 		isCursor := i == m.paramCursor
 		isEditing := m.editing && isCursor
@@ -1191,9 +1192,9 @@ func (m configModel) renderParams(width int) string {
 		case t.Type == config.COMMENT && focused && isCursor && !m.addingParam:
 			// A comment row holds the cursor like any other ('t' toggles it back
 			// into a live param), so it needs the same bar + fill.
-			row = selAccentStyle.Render("▎") + activeParamStyle.Width(width-1).Render(fitRight(safeDisplay(t.Raw), width-1))
+			row = selAccentStyle.Render("▎") + activeParamStyle.Width(width-1).Render(kit.FitRight(kit.StripControl(t.Raw), width-1))
 		case t.Type == config.COMMENT:
-			row = fmt.Sprintf(" %s", commentedStyle.Render(fitRight(safeDisplay(t.Raw), width-1)))
+			row = fmt.Sprintf(" %s", commentedStyle.Render(kit.FitRight(kit.StripControl(t.Raw), width-1)))
 		case focused && isCursor && !m.addingParam:
 			// Selected while the Params pane is focused: bar + bright fill. The
 			// bar shows only while Params is the active column: when focus is on

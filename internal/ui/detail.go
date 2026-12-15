@@ -15,6 +15,7 @@ import (
 	"github.com/gateway-of-last-resort/keyward/internal/config"
 	"github.com/gateway-of-last-resort/keyward/internal/keys"
 	"github.com/gateway-of-last-resort/keyward/internal/storage"
+	"github.com/gateway-of-last-resort/keyward/internal/ui/kit"
 )
 
 var predefinedTags = []string{"work", "personal", "server", "deploy", "git", "backup"}
@@ -116,7 +117,7 @@ func (m keyDetailModel) confirmPrompt() string {
 	what := "delete key files?"
 	if m.key.UnparsedPrivatePath != "" {
 		what = "delete key files, including the unrecognized " +
-			safeDisplay(filepath.Base(m.key.UnparsedPrivatePath)) + "?"
+			kit.StripControl(filepath.Base(m.key.UnparsedPrivatePath)) + "?"
 	}
 	return what
 }
@@ -473,7 +474,7 @@ func (m keyDetailModel) body() string {
 	var sb strings.Builder
 
 	title := sectionHeaderStyle.Width(m.width).Render(
-		"Key: " + fitLeft(safeDisplay(k.IdentityPath()), m.width-10),
+		"Key: " + kit.FitLeft(kit.StripControl(k.IdentityPath()), m.width-10),
 	)
 	sb.WriteString(title + "\n\n")
 
@@ -486,7 +487,7 @@ func (m keyDetailModel) body() string {
 	wrappedField := func(lbl, val string) {
 		const labelWidth = 1 + 18 + 2 // gutter + detailLabelStyle.Width + separator
 		const rightMargin = 30
-		lines := wrapText(val, m.width-labelWidth-rightMargin)
+		lines := kit.Wrap(val, m.width-labelWidth-rightMargin)
 		field(lbl, lines[0])
 		for _, l := range lines[1:] {
 			fmt.Fprintf(&sb, "%s%s\n", strings.Repeat(" ", labelWidth), detailValueStyle.Render(l))
@@ -495,7 +496,7 @@ func (m keyDetailModel) body() string {
 
 	field("Algorithm", k.Algorithm)
 	field("Bit size", fmt.Sprintf("%d", k.BitSize))
-	field("Comment", fitRight(ifEmpty(safeDisplay(k.Comment), "-"), valueW))
+	field("Comment", kit.FitRight(ifEmpty(kit.StripControl(k.Comment), "-"), valueW))
 	field("Fingerprint", ifEmpty(k.Fingerprint, "-"))
 	// ModifiedAt is only read off a private file that parsed.
 	modified := "-"
@@ -514,19 +515,19 @@ func (m keyDetailModel) body() string {
 	}
 	switch {
 	case k.PrivateKeyPath != "":
-		field("Private path", fitLeft(safeDisplay(k.PrivateKeyPath), valueW))
+		field("Private path", kit.FitLeft(kit.StripControl(k.PrivateKeyPath), valueW))
 	case k.UnparsedPrivatePath != "":
 		const note = "  (not recognized)"
-		field("Private path", fitLeft(safeDisplay(k.UnparsedPrivatePath), valueW-len(note))+warnMsgStyle.Render(note))
+		field("Private path", kit.FitLeft(kit.StripControl(k.UnparsedPrivatePath), valueW-len(note))+warnMsgStyle.Render(note))
 	default:
 		field("Private path", "-")
 	}
 	if k.PublicKeyPath != "" {
-		field("Public path", fitLeft(safeDisplay(k.PublicKeyPath), valueW))
+		field("Public path", kit.FitLeft(kit.StripControl(k.PublicKeyPath), valueW))
 	}
 	switch {
 	case len(m.hosts) > 0:
-		wrappedField("Hosts", safeDisplay(strings.Join(m.hosts, ", ")))
+		wrappedField("Hosts", kit.StripControl(strings.Join(m.hosts, ", ")))
 	case !k.IsPublicOnly && keys.IsDefaultIdentity(k.IdentityPath()):
 		field("Hosts", dimStyle.Render("default key: ssh offers it to hosts without IdentityFile"))
 	default:
@@ -576,9 +577,9 @@ func (m keyDetailModel) body() string {
 		sb.WriteString("\n" + sectionHeaderStyle.Width(m.width).Render("Findings") + "\n")
 		for _, f := range m.findings {
 			s := severityStyle[f.Severity]
-			fmt.Fprintf(&sb, "  %s  %s\n", s.Render(fmt.Sprintf("%-8s", string(f.Severity))), fitRight(safeDisplay(f.Message), m.width-12))
+			fmt.Fprintf(&sb, "  %s  %s\n", s.Render(fmt.Sprintf("%-8s", string(f.Severity))), kit.FitRight(kit.StripControl(f.Message), m.width-12))
 			if f.Fix != "" {
-				fmt.Fprintf(&sb, "            %s\n", dimStyle.Render(fitRight("fix: "+safeDisplay(f.Fix), m.width-12)))
+				fmt.Fprintf(&sb, "            %s\n", dimStyle.Render(kit.FitRight("fix: "+kit.StripControl(f.Fix), m.width-12)))
 			}
 		}
 	}
@@ -608,9 +609,9 @@ func (m keyDetailModel) viewRotateForm() string {
 
 	switch {
 	case m.rotEmptyAsked:
-		sb.WriteString("\n" + warnMsgStyle.Render(fitRight("  ⚠  "+m.rotFormErr, m.width)))
+		sb.WriteString("\n" + warnMsgStyle.Render(kit.FitRight("  ⚠  "+m.rotFormErr, m.width)))
 	case m.rotFormErr != "":
-		sb.WriteString("\n" + formErrorStyle.Render(fitRight("  ✗  "+m.rotFormErr, m.width)))
+		sb.WriteString("\n" + formErrorStyle.Render(kit.FitRight("  ✗  "+m.rotFormErr, m.width)))
 	}
 	return sb.String()
 }
@@ -653,60 +654,6 @@ func (m keyDetailModel) viewEditNote() string {
 	// keeps a plain 2-col indent (no accent bar) and aligns with Tags.
 	lbl := editSectionStyle.Render("Note ")
 	return "  " + lbl + "\n" + m.noteInput.View()
-}
-
-// wrapText wraps s to lines of at most width runes.
-// It breaks at spaces when possible; long words are split mid-rune.
-func wrapText(s string, width int) []string {
-	if width <= 0 {
-		return []string{s}
-	}
-	var lines []string
-	for _, para := range strings.Split(s, "\n") {
-		words := strings.Fields(para)
-		if len(words) == 0 {
-			lines = append(lines, "")
-			continue
-		}
-		line := []rune{}
-		for _, word := range words {
-			wr := []rune(word)
-			// word itself exceeds width, so split it
-			for len(wr) > 0 {
-				space := width - len(line)
-				if len(line) > 0 {
-					space-- // account for the space before word
-				}
-				if space <= 0 {
-					lines = append(lines, string(line))
-					line = []rune{}
-					space = width
-				}
-				if len(line) == 0 {
-					if len(wr) <= width {
-						line = append(line, wr...)
-						wr = nil
-					} else {
-						lines = append(lines, string(wr[:width]))
-						wr = wr[width:]
-					}
-				} else {
-					if len(wr) <= space {
-						line = append(line, ' ')
-						line = append(line, wr...)
-						wr = nil
-					} else {
-						lines = append(lines, string(line))
-						line = []rune{}
-					}
-				}
-			}
-		}
-		if len(line) > 0 {
-			lines = append(lines, string(line))
-		}
-	}
-	return lines
 }
 
 func ifEmpty(s, fallback string) string {

@@ -1,4 +1,4 @@
-package ui
+package kit
 
 import (
 	"strings"
@@ -9,7 +9,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-func TestFieldView_ScrollsWithTheCursor(t *testing.T) {
+func TestInputView_ScrollsWithTheCursor(t *testing.T) {
 	const w = 12
 	value := "/Users/someone/Downloads/id_backup"
 	ti := textinput.New()
@@ -21,9 +21,9 @@ func TestFieldView_ScrollsWithTheCursor(t *testing.T) {
 	press := func(k tea.KeyType, times int) string {
 		for range times {
 			ti, _ = ti.Update(tea.KeyMsg{Type: k})
-			off = fieldOffset(off, ti.Position(), len([]rune(ti.Value())), w)
+			off = InputOffset(off, ti.Position(), len([]rune(ti.Value())), w)
 		}
-		got := fieldView(ti, off, w)
+		got := InputView(ti, off, w)
 		if lw := lipgloss.Width(got); lw > w {
 			t.Fatalf("field is %d columns, window is %d: %q", lw, w, got)
 		}
@@ -47,11 +47,11 @@ func TestFieldView_ScrollsWithTheCursor(t *testing.T) {
 	}
 }
 
-func TestFieldView_ShortValueIsUntouched(t *testing.T) {
+func TestInputView_ShortValueIsUntouched(t *testing.T) {
 	ti := textinput.New()
 	ti.Prompt = ""
 	ti.SetValue("short")
-	if got, want := fieldView(ti, 0, 20), ti.View(); got != want {
+	if got, want := InputView(ti, 0, 20), ti.View(); got != want {
 		t.Errorf("fieldView = %q, want %q", got, want)
 	}
 }

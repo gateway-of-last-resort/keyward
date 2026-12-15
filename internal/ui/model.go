@@ -18,6 +18,7 @@ import (
 	"github.com/gateway-of-last-resort/keyward/internal/config"
 	"github.com/gateway-of-last-resort/keyward/internal/keys"
 	"github.com/gateway-of-last-resort/keyward/internal/storage"
+	"github.com/gateway-of-last-resort/keyward/internal/ui/kit"
 )
 
 // Screen identifies the active TUI screen.
@@ -97,7 +98,7 @@ var Version = "dev"
 // (first run) or ScreenUnlock (vault already initialised).
 func New(k []keys.Key, cfg *config.Config, report audit.AuditReport, sshDir, vaultDir string) Model {
 	masterKeyPath := filepath.Join(vaultDir, "master.key")
-	applyTheme(themeNamed(app.LoadPrefs(vaultDir).Theme))
+	applyTheme(kit.Named(app.LoadPrefs(vaultDir).Theme))
 
 	var initialScreen Screen
 	var setupView setupModel
@@ -882,7 +883,7 @@ func (m Model) statusBar() string {
 	}
 	// One column of gutter so the hints don't touch the frame; cut rather than
 	// let a long hint line push the frame wider than the window.
-	return sep + "\n" + style.Render(fitRight(" "+fitHints(hints, w-1), w))
+	return sep + "\n" + style.Render(kit.FitRight(" "+fitHints(hints, w-1), w))
 }
 
 // fitHints makes a hint line fit w columns. It gives way in steps until the

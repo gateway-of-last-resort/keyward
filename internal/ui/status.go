@@ -6,6 +6,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/gateway-of-last-resort/keyward/internal/ui/kit"
 )
 
 // statusLevel is the kind of message shown in the message area above the hints.
@@ -132,7 +133,7 @@ func (m Model) statusLines() []string {
 		return nil
 	}
 	// Messages and questions quote file names and errors that carry them.
-	text = safeDisplay(text)
+	text = kit.StripControl(text)
 	// Continuation lines are indented to start under the text, not the icon.
 	// One column of gutter, matching the hints bar.
 	prefix := " " + statusPrefix[level]
@@ -152,7 +153,7 @@ func (m Model) statusLines() []string {
 		if lipgloss.Width(last) <= w-2 {
 			last += " …"
 		} else {
-			last = fitRight(last, w)
+			last = kit.FitRight(last, w)
 		}
 		wrapped[maxStatusLines-1] = last
 	}

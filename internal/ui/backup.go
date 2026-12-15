@@ -11,6 +11,7 @@ import (
 
 	"github.com/gateway-of-last-resort/keyward/internal/app"
 	"github.com/gateway-of-last-resort/keyward/internal/storage"
+	"github.com/gateway-of-last-resort/keyward/internal/ui/kit"
 )
 
 // backupModel handles backup creation and restore with the identity unlocked at
@@ -215,7 +216,7 @@ func (m backupModel) view() string {
 	start := scrollOffset(m.offset, m.cursor, rows, len(m.backups))
 	end := min(start+rows, len(m.backups))
 	for i := start; i < end; i++ {
-		name := fmt.Sprintf("%-*s", rowWidth, fitRight(safeDisplay(filepath.Base(m.backups[i])), rowWidth))
+		name := fmt.Sprintf("%-*s", rowWidth, kit.FitRight(kit.StripControl(filepath.Base(m.backups[i])), rowWidth))
 		if i == m.cursor {
 			sb.WriteString(selectedRow(name) + "\n")
 		} else {

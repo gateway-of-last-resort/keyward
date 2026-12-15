@@ -7,10 +7,25 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/gateway-of-last-resort/keyward/internal/audit"
+	"github.com/gateway-of-last-resort/keyward/internal/ui/kit"
 )
 
 // contentWidth is the standard render width for all screens.
 const contentWidth = 120
+
+// ── Theme ────────────────────────────────────────────────────────────────────
+
+// th is the theme in use, kept in step with the kit's by applyTheme.
+var th kit.Theme
+
+func init() { applyTheme(kit.Current()) }
+
+// applyTheme makes t the theme in use and rebuilds the kit's styles and these.
+func applyTheme(t kit.Theme) {
+	kit.SetTheme(t)
+	th = t
+	buildStyles()
+}
 
 // ── Styles ───────────────────────────────────────────────────────────────────
 

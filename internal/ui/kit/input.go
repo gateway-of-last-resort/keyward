@@ -1,4 +1,4 @@
-package ui
+package kit
 
 import (
 	"strings"
@@ -6,11 +6,11 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 )
 
-// fieldOffset returns the first rune a single-line field w columns wide shows,
+// InputOffset returns the first rune a single-line field w columns wide shows,
 // starting from the previous offset off: the window moves only when the cursor
 // at rune pos would reach a cut edge, which "…" occupies. The cursor takes a
 // column of its own after the last of the n runes.
-func fieldOffset(off, pos, n, w int) int {
+func InputOffset(off, pos, n, w int) int {
 	if n+1 <= w || w < 3 {
 		return 0
 	}
@@ -25,17 +25,18 @@ func fieldOffset(off, pos, n, w int) int {
 	return off
 }
 
-// fieldView draws ti in a window w columns wide from offset off (see
-// fieldOffset), with "…" where text is cut. textinput scrolls on its own only
-// when its Width is set before Update, which the message area cannot do.
-func fieldView(ti textinput.Model, off, w int) string {
+// InputView draws ti in a window w columns wide from offset off (see
+// InputOffset), with "…" where text is cut. textinput scrolls on its own only
+// when its Width is set before Update, which a field whose window changes with
+// the terminal cannot rely on.
+func InputView(ti textinput.Model, off, w int) string {
 	runes := []rune(ti.Value())
 	n := len(runes)
 	if n+1 <= w || w < 3 {
 		return ti.View()
 	}
 	pos := ti.Position()
-	off = fieldOffset(off, pos, n, w)
+	off = InputOffset(off, pos, n, w)
 	end := min(off+w, n+1)
 
 	var sb strings.Builder
@@ -50,7 +51,7 @@ func fieldView(ti textinput.Model, off, w int) string {
 			c.SetChar(ch)
 			sb.WriteString(c.View())
 		case i == off && off > 0, i == end-1 && end < n+1:
-			sb.WriteString(dimStyle.Render("…"))
+			sb.WriteString(faintStyle.Render("…"))
 		default:
 			sb.WriteString(ti.TextStyle.Render(ch))
 		}

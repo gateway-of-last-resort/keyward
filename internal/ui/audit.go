@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/gateway-of-last-resort/keyward/internal/audit"
+	"github.com/gateway-of-last-resort/keyward/internal/ui/kit"
 )
 
 // auditModel renders the audit dashboard screen.
@@ -134,8 +135,8 @@ func (m auditModel) view() string {
 		selected := i == m.cursor
 
 		body := badgeForSeverity(res.Severity) + "  "
-		body += dimStyle.Render(pad(fitRight(findingName(res.KeyPath), nameW), nameW)) + "  "
-		body += fitRight(safeDisplay(res.Message), m.width-2-colStat-2-nameW-2)
+		body += dimStyle.Render(kit.Pad(kit.FitRight(findingName(res.KeyPath), nameW), nameW)) + "  "
+		body += kit.FitRight(kit.StripControl(res.Message), m.width-2-colStat-2-nameW-2)
 		line := "  " + body
 		if selected {
 			line = selectedRow(body)
@@ -143,10 +144,10 @@ func (m auditModel) view() string {
 		sb.WriteString(line + "\n")
 
 		if selected && res.KeyPath != "" {
-			sb.WriteString("        " + dimStyle.Render("file: "+fitLeft(safeDisplay(res.KeyPath), m.width-14)) + "\n")
+			sb.WriteString("        " + dimStyle.Render("file: "+kit.FitLeft(kit.StripControl(res.KeyPath), m.width-14)) + "\n")
 		}
 		if selected && res.Fix != "" {
-			sb.WriteString("        " + dimStyle.Render(fitRight("fix: "+safeDisplay(res.Fix), m.width-8)) + "\n")
+			sb.WriteString("        " + dimStyle.Render(kit.FitRight("fix: "+kit.StripControl(res.Fix), m.width-8)) + "\n")
 		}
 	}
 
@@ -167,7 +168,7 @@ func findingName(path string) string {
 	if path == "" {
 		return "-"
 	}
-	return safeDisplay(filepath.Base(path))
+	return kit.StripControl(filepath.Base(path))
 }
 
 // nameWidth is the width of the file column: the longest label, capped so the

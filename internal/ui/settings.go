@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/gateway-of-last-resort/keyward/internal/app"
+	"github.com/gateway-of-last-resort/keyward/internal/ui/kit"
 )
 
 // ── Settings screen ───────────────────────────────────────────────────────────
@@ -364,7 +365,7 @@ func (m settingsModel) viewMenu() string {
 				m.sshDirInput.Width = m.sshDirWidth()
 				sb.WriteString(m.sshDirInput.View())
 			} else {
-				sb.WriteString(dimStyle.Render(fitLeft(m.sshDir, m.valueWidth())))
+				sb.WriteString(dimStyle.Render(kit.FitLeft(m.sshDir, m.valueWidth())))
 			}
 		}
 		sb.WriteString("\n")
@@ -378,7 +379,7 @@ func (m settingsModel) viewMenu() string {
 	}
 
 	sb.WriteString("\n\n")
-	sb.WriteString(dimStyle.Render("  vault dir" + settingsValuePad("vault dir") + fitLeft(m.vaultDir, m.valueWidth())))
+	sb.WriteString(dimStyle.Render("  vault dir" + settingsValuePad("vault dir") + kit.FitLeft(m.vaultDir, m.valueWidth())))
 	sb.WriteString("\n")
 
 	// Four blank rows above the footer, fewer on a short screen, none at all
@@ -434,10 +435,10 @@ func (m settingsModel) viewChangePass() string {
 
 // errorLines wraps a form error to width, cut to at most n lines.
 func errorLines(err error, width, n int) []string {
-	lines := wrapText("✗  "+err.Error(), width)
+	lines := kit.Wrap("✗  "+err.Error(), width)
 	if len(lines) > n {
 		lines = lines[:n]
-		lines[n-1] = fitRight(lines[n-1]+"…", width)
+		lines[n-1] = kit.FitRight(lines[n-1]+"…", width)
 	}
 	return lines
 }

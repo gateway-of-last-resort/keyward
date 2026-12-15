@@ -12,6 +12,7 @@ import (
 
 	"github.com/gateway-of-last-resort/keyward/internal/app"
 	"github.com/gateway-of-last-resort/keyward/internal/keys"
+	"github.com/gateway-of-last-resort/keyward/internal/ui/kit"
 )
 
 // generateModel is the key generation form.
@@ -340,8 +341,8 @@ func (m generateModel) view() string {
 		// Each path on its own indented line so a long path doesn't widen the
 		// frame, and the two paths line up under each other.
 		sb.WriteString("\n  " + dimStyle.Render("will create:") + "\n")
-		sb.WriteString("    " + dimStyle.Render(fitLeft(priv, m.width-4)) + "\n")
-		sb.WriteString("    " + dimStyle.Render(fitLeft(priv+".pub", m.width-4)) + "\n")
+		sb.WriteString("    " + dimStyle.Render(kit.FitLeft(priv, m.width-4)) + "\n")
+		sb.WriteString("    " + dimStyle.Render(kit.FitLeft(priv+".pub", m.width-4)) + "\n")
 	}
 
 	// ── Error ─────────────────────────────────────────

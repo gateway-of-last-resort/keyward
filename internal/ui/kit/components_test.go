@@ -1,0 +1,380 @@
+package kit
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/charmbracelet/bubbles/key"
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+func press(s string) tea.KeyMsg {
+	switch s {
+	case "enter":
+		return tea.KeyMsg{Type: tea.KeyEnter}
+	case "esc":
+		return tea.KeyMsg{Type: tea.KeyEsc}
+	case "tab":
+		return tea.KeyMsg{Type: tea.KeyTab}
+	case "shift+tab":
+		return tea.KeyMsg{Type: tea.KeyShiftTab}
+	case "up":
+		return tea.KeyMsg{Type: tea.KeyUp}
+	case "down":
+		return tea.KeyMsg{Type: tea.KeyDown}
+	case "left":
+		return tea.KeyMsg{Type: tea.KeyLeft}
+	case "right":
+		return tea.KeyMsg{Type: tea.KeyRight}
+	case "home":
+		return tea.KeyMsg{Type: tea.KeyHome}
+	case "end":
+		return tea.KeyMsg{Type: tea.KeyEnd}
+	case "pgup":
+		return tea.KeyMsg{Type: tea.KeyPgUp}
+	case "pgdown":
+		return tea.KeyMsg{Type: tea.KeyPgDown}
+	case "space":
+		return tea.KeyMsg{Type: tea.KeySpace, Runes: []rune{' '}}
+	case "backspace":
+		return tea.KeyMsg{Type: tea.KeyBackspace}
+	}
+	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)}
+}
+
+// The cursor stops at both ends instead of wrapping around, and every list
+// has the same jumps.
+func TestList_Navigation(t *testing.T) {
+	l := NewList(10).SetRows(4)
+	step := func(key string, want int) {
+		t.Helper()
+		var ok bool
+		l, ok = l.Update(press(key))
+		if !ok {
+			t.Fatalf("%s not handled", key)
+		}
+		if l.Cursor() != want {
+			t.Fatalf("after %s cursor = %d, want %d", key, l.Cursor(), want)
+		}
+	}
+	step("up", 0)
+	step("k", 0)
+	step("down", 1)
+	step("j", 2)
+	step("G", 9)
+	step("down", 9)
+	step("g", 0)
+	step("end", 9)
+	step("home", 0)
+	step("pgdown", 4)
+	step("pgdown", 8)
+	step("pgdown", 9)
+	step("pgup", 5)
+	if _, ok := l.Update(press("x")); ok {
+		t.Error("an unrelated key must be left to the screen")
+	}
+}
+
+// The window moves only when the cursor reaches an edge, and the indicator
+// says which items show.
+func TestList_WindowAndIndicator(t *testing.T) {
+	l := NewList(10).SetRows(4)
+	for range 5 {
+		l, _ = l.Update(press("down"))
+	}
+	if s, e := l.Window(); s != 2 || e != 6 {
+		t.Fatalf("window = %d..%d, want 2..6", s, e)
+	}
+	l, _ = l.Update(press("up"))
+	if s, _ := l.Window(); s != 2 {
+		t.Fatalf("moving up inside the window scrolled it to %d", s)
+	}
+	if got := l.Indicator(); got != "3–6 of 10" {
+		t.Errorf("Indicator = %q", got)
+	}
+	if NewList(3).SetRows(5).Indicator() != "" {
+		t.Error("a list that fits needs no indicator")
+	}
+	if l = l.SetLen(2); l.Cursor() != 1 {
+		t.Errorf("shrinking keeps the cursor on an item: %d", l.Cursor())
+	}
+	if l = NewList(0); l.Cursor() != 0 {
+		t.Error("empty list")
+	}
+}
+
+func TestRow_FillsTheWholeWidth(t *testing.T) {
+	if got := Width(Row("abc", 20, true)); got != 20 {
+		t.Errorf("selected row is %d cells, want 20", got)
+	}
+	if got := Row("abc", 20, false); got != "  abc" {
+		t.Errorf("plain row = %q", got)
+	}
+}
+
+func TestFilter(t *testing.T) {
+	f := NewFilter("name")
+	if f.Line(60) != "" || f.Active() {
+		t.Fatal("a new filter shows nothing")
+	}
+	f = f.Open()
+	var changed bool
+	for _, r := range "ab" {
+		f, changed = f.Update(press(string(r)), 60)
+	}
+	if !changed || f.Query() != "ab" || !f.Typing() {
+		t.Fatalf("query = %q typing=%v changed=%v", f.Query(), f.Typing(), changed)
+	}
+	f, _ = f.Update(press("enter"), 60)
+	if f.Typing() || f.Query() != "ab" || !strings.Contains(f.Line(60), "filter: ab") {
+		t.Fatalf("enter keeps the query: typing=%v line=%q", f.Typing(), f.Line(60))
+	}
+	f = f.Open()
+	f, changed = f.Update(press("esc"), 60)
+	if !changed || f.Query() != "" || f.Active() {
+		t.Fatal("esc clears the query")
+	}
+	long := NewFilter("").Open()
+	for range 100 {
+		long, _ = long.Update(press("x"), 40)
+	}
+	if w := Width(long.Line(40)); w > 40 {
+		t.Errorf("filter line is %d cells in a 40-cell area", w)
+	}
+}
+
+func TestTable_DropsColumnsByPriority(t *testing.T) {
+	cols := []Column{
+		{Title: "Name", Min: 10},
+		{Title: "Algorithm", Width: 10},
+		{Title: "Agent", Width: 5, Drop: 2},
+		{Title: "Comment", Width: 20, Drop: 1},
+		{Title: "Status", Width: 12},
+	}
+	wide := NewTable(100, cols...)
+	if !wide.Shown(2) || !wide.Shown(3) {
+		t.Fatal("everything fits at 100")
+	}
+	if got := 10 + 5 + 20 + 12 + 4*colGap + wide.ColWidth(0); got != 100 {
+		t.Errorf("columns take %d cells, want 100", got)
+	}
+	mid := NewTable(60, cols...)
+	if mid.Shown(2) || !mid.Shown(3) {
+		t.Errorf("Agent (Drop 2) goes before Comment (Drop 1): agent=%v comment=%v", mid.Shown(2), mid.Shown(3))
+	}
+	narrow := NewTable(40, cols...)
+	if narrow.Shown(2) || narrow.Shown(3) || !narrow.Shown(0) || !narrow.Shown(4) {
+		t.Error("only the columns with Drop 0 stay at 40")
+	}
+	row := narrow.Row(Cell{Text: "/a/very/long/path/to/a/key", CutHead: true}, Cell{Text: "ed25519"}, Cell{}, Cell{}, Cell{Text: "OK"})
+	if Width(row) > 40 {
+		t.Errorf("row is %d cells, want at most 40: %q", Width(row), row)
+	}
+	if !strings.HasPrefix(row, "…") {
+		t.Errorf("a path is cut at the head: %q", row)
+	}
+	if h := narrow.Header(42); len(h) != 2 || !strings.Contains(h[0], "Name") {
+		t.Errorf("header = %q", h)
+	}
+}
+
+func testForm() Form {
+	return NewForm("New key",
+		ChoiceField("algo", "Algorithm", []string{"ed25519", "rsa"}, 0),
+		TextField("bits", "Bit size", "4096", ""),
+		TextField("name", "File name", "", "id_ed25519"),
+		PasswordField("pass", "Passphrase", ""),
+		ToggleField("empty", "Empty passphrase", "allow", false),
+		InfoField("preview", "will create", "~/.ssh/id_ed25519"),
+		Button("go", "Generate key"),
+	).SetSize(80, 20)
+}
+
+// The contract's form keys: tab, shift+tab, ↑/↓ and enter move between fields
+// without wrapping, ←/→ and space change a choice or a toggle, enter on the
+// button submits, esc cancels.
+func TestForm_Keys(t *testing.T) {
+	f := testForm()
+	send := func(key string) FormEvent {
+		t.Helper()
+		var ev FormEvent
+		f, ev, _ = f.Update(press(key))
+		return ev
+	}
+	if f.Focused() != "algo" {
+		t.Fatalf("focus starts on %q", f.Focused())
+	}
+	send("up")
+	if f.Focused() != "algo" {
+		t.Error("up on the first field stays there")
+	}
+	if send("right"); f.Value("algo") != "rsa" || f.Choice("algo") != 1 {
+		t.Errorf("right picks the next choice: %q", f.Value("algo"))
+	}
+	send("right")
+	if f.Value("algo") != "ed25519" {
+		t.Error("choices cycle")
+	}
+	send("tab")
+	send("down")
+	if f.Focused() != "name" {
+		t.Fatalf("tab, down: focus on %q", f.Focused())
+	}
+	send("backspace")
+	if send("x") != FormEdit || f.Value("name") != "id_ed2551x" {
+		t.Errorf("typing edits the text: %q", f.Value("name"))
+	}
+	send("enter")
+	send("s")
+	if f.Value("pass") != "s" {
+		t.Error("enter moves on to the passphrase")
+	}
+	send("tab")
+	if send("space"); !f.On("empty") {
+		t.Error("space toggles")
+	}
+	send("tab")
+	if f.Focused() != "go" {
+		t.Fatalf("the info row takes no focus: focus on %q", f.Focused())
+	}
+	send("tab")
+	if f.Focused() != "go" {
+		t.Error("tab on the last field stays there")
+	}
+	if send("enter") != FormSubmit {
+		t.Error("enter on the button submits")
+	}
+	send("shift+tab")
+	if f.Focused() != "empty" {
+		t.Errorf("shift+tab goes back: %q", f.Focused())
+	}
+	if send("esc") != FormCancel {
+		t.Error("esc cancels")
+	}
+	if f = f.ClearSecrets(); f.Value("pass") != "" {
+		t.Error("ClearSecrets empties the password fields")
+	}
+}
+
+func TestForm_ErrorsAndHiddenFields(t *testing.T) {
+	f := testForm().Show("bits", false)
+	f, _, _ = f.Update(press("tab"))
+	if f.Focused() != "name" {
+		t.Fatalf("a hidden field is skipped: focus on %q", f.Focused())
+	}
+	if strings.Contains(f.View(), "Bit size") {
+		t.Error("a hidden field is not drawn")
+	}
+	f = f.SetError("pass", "passphrases do not match")
+	if f.Focused() != "pass" || !strings.Contains(f.View(), "✗ passphrases do not match") {
+		t.Fatalf("an error moves the focus and shows under the field: %q", f.Focused())
+	}
+	f, _, _ = f.Update(press("x"))
+	if f.Error("pass") != "" {
+		t.Error("editing the field clears its error")
+	}
+	f = f.SetWarning("pass", "press enter again").ClearErrors()
+	if f.Error("pass") != "" {
+		t.Error("ClearErrors")
+	}
+}
+
+// A form taller than the screen scrolls so the field with the focus shows,
+// and no line is wider than the form.
+func TestForm_ViewFits(t *testing.T) {
+	f := testForm().SetSize(200, 5)
+	for range 7 {
+		f, _, _ = f.Update(press("tab"))
+	}
+	lines := strings.Split(f.View(), "\n")
+	if len(lines) != 5 {
+		t.Fatalf("view is %d lines, want 5", len(lines))
+	}
+	if !strings.Contains(strings.Join(lines, "\n"), "Generate key") {
+		t.Error("the focused button scrolled out of view")
+	}
+	for _, l := range strings.Split(testForm().SetSize(200, 30).View(), "\n") {
+		if Width(l) > FormMaxWidth {
+			t.Errorf("line is %d cells, the form is capped at %d: %q", Width(l), FormMaxWidth, l)
+		}
+	}
+}
+
+func TestForm_TagsAndArea(t *testing.T) {
+	f := NewForm("Edit", TagsField("tags", "Tags", []string{"work", "git"}, []string{"git"}),
+		AreaField("note", "Note", "", "line one"), Button("save", "Save")).SetSize(80, 20)
+	f, _, _ = f.Update(press("space"))
+	if got := f.Tags("tags"); len(got) != 2 {
+		t.Errorf("space on work picks it: %v", got)
+	}
+	f, _, _ = f.Update(press("down"))
+	if f.Focused() != "note" {
+		t.Fatalf("down leaves the tags: %q", f.Focused())
+	}
+	f, _, _ = f.Update(press("enter"))
+	f, _, _ = f.Update(press("x"))
+	if f.Value("note") != "line one\nx" {
+		t.Errorf("enter in a note starts a new line: %q", f.Value("note"))
+	}
+	f, _, _ = f.Update(press("down"))
+	if f.Focused() != "save" {
+		t.Error("down on the last line leaves the note")
+	}
+}
+
+func TestHints_FitAndKeepHelp(t *testing.T) {
+	bs := []string{"move", "open", "filter", "new key", "import"}
+	var bindings = ListKeys()[:1]
+	for _, d := range bs[1:] {
+		bindings = append(bindings, KeyOpen.Bind(d))
+	}
+	keep := KeyHelp.Bind("keys")
+	wide := Hints(bindings, ListKeys()[:0], 200)
+	if !strings.Contains(wide, "  ·  ") {
+		t.Errorf("wide line keeps the wide spacing: %q", wide)
+	}
+	for _, w := range []int{80, 40, 20, 8} {
+		got := Hints(bindings, []key.Binding{keep}, w)
+		if Width(got) > w {
+			t.Errorf("hints at %d are %d cells: %q", w, Width(got), got)
+		}
+		if w >= 20 && !strings.HasSuffix(got, "? keys") {
+			t.Errorf("the ? stays at %d: %q", w, got)
+		}
+	}
+	disabled := KeyAgent.Bind("agent")
+	disabled.SetEnabled(false)
+	if strings.Contains(Hints(append(bindings, disabled), nil, 200), "agent") {
+		t.Error("a disabled binding is not shown")
+	}
+}
+
+func TestHelp_TwoColumns(t *testing.T) {
+	lines := Help([]HelpSection{{Title: "Keys", Keys: ListKeys()}}, 60)
+	if len(lines) != 3 || !strings.Contains(lines[0], "Keys") {
+		t.Fatalf("Help = %q", lines)
+	}
+	for _, l := range lines {
+		if Width(l) > 60 {
+			t.Errorf("help line is %d cells: %q", Width(l), l)
+		}
+	}
+}
+
+func TestSectionAndBadges(t *testing.T) {
+	if w := Width(Section("Metadata", 60)); w != 60-RightMargin {
+		t.Errorf("Section is %d cells, want %d", w, 60-RightMargin)
+	}
+	for _, tone := range []Tone{ToneOK, ToneInfo, ToneWarning, ToneDanger} {
+		if w := Width(Badge(tone, "CRITICAL")); w != BadgeWidth {
+			t.Errorf("badge %d is %d cells, want %d", tone, w, BadgeWidth)
+		}
+	}
+	l, r := SplitWidths(140)
+	if l+r+3 != 140 {
+		t.Errorf("split %d+%d+3 != 140", l, r)
+	}
+	if got := Split([]string{"a"}, []string{"b", "c"}, 4); len(got) != 2 || !strings.HasPrefix(got[0], "a   ") {
+		t.Errorf("Split = %q", got)
+	}
+}

@@ -1,4 +1,4 @@
-package ui
+package kit
 
 import (
 	"reflect"
@@ -9,7 +9,7 @@ import (
 // default and would quietly make a badge or the selection invisible.
 func TestThemes_SetEveryRole(t *testing.T) {
 	seen := map[string]bool{}
-	for _, tm := range themes {
+	for _, tm := range Themes {
 		if tm.Name == "" || seen[tm.Name] {
 			t.Errorf("theme name %q is empty or repeated", tm.Name)
 		}
@@ -25,11 +25,11 @@ func TestThemes_SetEveryRole(t *testing.T) {
 
 // A prefs file may name a theme this build does not have; that falls back to
 // the default rather than to an empty palette.
-func TestThemeNamed_FallsBackToDefault(t *testing.T) {
-	if got := themeNamed("nope"); got.Name != themes[0].Name {
-		t.Errorf("themeNamed(nope) = %q, want %q", got.Name, themes[0].Name)
+func TestNamed_FallsBackToDefault(t *testing.T) {
+	if got := Named("nope"); got.Name != Themes[0].Name {
+		t.Errorf("Named(nope) = %q, want %q", got.Name, Themes[0].Name)
 	}
-	if got := themeNamed("og"); got.Name != "og" {
-		t.Errorf("themeNamed(og) = %q", got.Name)
+	if got := Named("og"); got.Name != "og" {
+		t.Errorf("Named(og) = %q", got.Name)
 	}
 }

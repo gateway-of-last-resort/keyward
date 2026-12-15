@@ -305,28 +305,3 @@ func TestModel_KeysReloadedErrorKeepsList(t *testing.T) {
 }
 
 // fitRight keeps the head of a string and appends "…" only when it overflows.
-func TestFitRight(t *testing.T) {
-	cases := []struct {
-		name string
-		s    string
-		n    int
-		want string
-	}{
-		{"fits exactly", "82.70.50.109", 12, "82.70.50.109"},
-		{"shorter than n", "60", 12, "60"},
-		{"truncated", "/Users/weiqur/.ssh/some-really-long-identity-file", 12, "/Users/weiq…"},
-		{"n too small returns input", "value", 1, "value"},
-		{"empty", "", 12, ""},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := fitRight(tc.s, tc.n)
-			if got != tc.want {
-				t.Fatalf("fitRight(%q, %d) = %q, want %q", tc.s, tc.n, got, tc.want)
-			}
-			if tc.n > 1 && len([]rune(got)) > tc.n {
-				t.Fatalf("result %q exceeds width %d", got, tc.n)
-			}
-		})
-	}
-}
