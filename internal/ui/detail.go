@@ -455,7 +455,15 @@ func copyPubKey(path string) error {
 	if err != nil {
 		return err
 	}
-	return clipboard.WriteAll(strings.TrimSpace(string(data)))
+	return clipboard.WriteAll(pubKeyForClipboard(data))
+}
+
+// pubKeyForClipboard is the first line of a .pub file without control
+// characters: pasted into a terminal, an escape sequence in the comment would
+// run there just as it would on screen.
+func pubKeyForClipboard(data []byte) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(string(data)), "\n")
+	return strings.TrimSpace(safeDisplay(line))
 }
 
 // rotateRSAMinBits is the RSA modulus size a rotation clamps up to. A key the

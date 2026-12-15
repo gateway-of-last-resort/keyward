@@ -2429,3 +2429,12 @@ func TestKnownHosts_EmptyScreenNoCrash(t *testing.T) {
 		t.Fatalf("empty view missing placeholder:\n%s", m.view())
 	}
 }
+
+// The copied line goes into a terminal, where an escape sequence in the
+// comment would run just as it would on screen.
+func TestPubKeyForClipboard(t *testing.T) {
+	in := "ssh-ed25519 AAAA key\x1b]52;c;cHduZWQ=\x07@host\r\n"
+	if got := pubKeyForClipboard([]byte(in)); got != "ssh-ed25519 AAAA key]52;c;cHduZWQ=@host" {
+		t.Errorf("got %q", got)
+	}
+}
