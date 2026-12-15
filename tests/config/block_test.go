@@ -244,3 +244,23 @@ func TestToggleAt_RefusesBlockKeywords(t *testing.T) {
 		})
 	}
 }
+
+// A line commented out with t keeps its indent in front of the mark, so it
+// still reads as part of its block, and toggling it back restores the line.
+func TestToggleAt_KeepsIndent(t *testing.T) {
+	const raw = "Host a\n    Port 22\n"
+	c := config.ParseBytes("cfg", []byte(raw))
+	b := &c.Blocks[0]
+	if !config.ToggleAt(b, 1) {
+		t.Fatal("ToggleAt refused a parameter")
+	}
+	if got := string(config.Serialize(&c)); got != "Host a\n    # Port 22\n" {
+		t.Errorf("commented out: %q", got)
+	}
+	if !config.ToggleAt(b, 1) {
+		t.Fatal("ToggleAt refused to restore the parameter")
+	}
+	if got := string(config.Serialize(&c)); got != raw {
+		t.Errorf("restored: %q, want %q", got, raw)
+	}
+}

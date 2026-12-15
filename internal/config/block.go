@@ -104,7 +104,10 @@ func toggleAt(b *Block, i int) bool {
 			}
 			b.Tokens[i].fromFile = false
 		}
-		b.Tokens[i].Raw = "# " + raw
+		// The mark goes after the indent, so the line stays inside its block
+		// to the eye and toggling back restores it as it was.
+		body := strings.TrimLeft(raw, " \t")
+		b.Tokens[i].Raw = raw[:len(raw)-len(body)] + "# " + body
 		b.Tokens[i].Type = COMMENT
 		b.Tokens[i].Value = ""
 		b.Tokens[i].Comment = ""

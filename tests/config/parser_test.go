@@ -511,7 +511,7 @@ func TestSerialize_MixedEndings(t *testing.T) {
 		if !config.ToggleAt(blk, 1) {
 			t.Fatal("ToggleAt refused a parameter")
 		}
-		want := "Host a\r\n#     User y\r\n"
+		want := "Host a\r\n    # User y\r\n"
 		if got := config.Serialize(&c); string(got) != want {
 			t.Fatalf("commented out:\ngot:  %q\nwant: %q", got, want)
 		}
