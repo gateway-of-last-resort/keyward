@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/gateway-of-last-resort/keyward/internal/keys"
 )
@@ -159,6 +160,9 @@ func TestList_KeysWithoutUsablePrivateFile(t *testing.T) {
 		if !want[info.Path] {
 			t.Errorf("unexpected path %q", info.Path)
 		}
+		if got := info.Unparsed; got != (filepath.Base(info.Path) == "id_junk") {
+			t.Errorf("%s: unparsed = %v in list --json", info.Path, got)
+		}
 		delete(want, info.Path)
 	}
 	if len(want) > 0 {
@@ -224,6 +228,15 @@ func TestDisplaySafe(t *testing.T) {
 	}
 }
 
+// An unknown bit size reads as "-", as in the TUI, not as a key of 0 bits.
+func TestWriteKeysText_UnknownBits(t *testing.T) {
+	var out bytes.Buffer
+	writeKeysText(&out, []keyInfo{{Path: "/h/.ssh/id_broken", Unparsed: true}})
+	if got := out.String(); strings.Contains(got, " 0 ") || !strings.Contains(got, "-  unparsed") {
+		t.Errorf("got %q, want a dash for the bit size", got)
+	}
+}
+
 func TestWriteKeysText_AlignsColumns(t *testing.T) {
 	var out bytes.Buffer
 	writeKeysText(&out, []keyInfo{
@@ -238,5 +251,28 @@ func TestWriteKeysText_AlignsColumns(t *testing.T) {
 		if a, b := strings.Index(lines[0], col), strings.Index(lines[1], col); a != b || a < 0 {
 			t.Errorf("column %q starts at %d and %d, want the same offset:\n%s", col, a, b, out.String())
 		}
+	}
+}
+
+func TestWriteAgentList_AlignsAndMarks(t *testing.T) {
+	var out bytes.Buffer
+	writeAgentList(&out, []keys.Key{
+		{PrivateKeyPath: "/h/.ssh/id_a", Fingerprint: "SHA256:aaa"},
+		{PrivateKeyPath: "/h/.ssh/a_much_longer_key_name", Fingerprint: "SHA256:bbb"},
+		{UnparsedPrivatePath: "/h/.ssh/id_broken"},
+	}, map[string]bool{"SHA256:bbb": true})
+	lines := strings.Split(strings.TrimRight(out.String(), "\n"), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("got %d lines:\n%s", len(lines), out.String())
+	}
+	col := func(l string) int { return utf8.RuneCountInString(l[:strings.Index(l, "SHA256")]) }
+	if a, b := col(lines[0]), col(lines[1]); a != b {
+		t.Errorf("fingerprints start at %d and %d:\n%s", a, b, out.String())
+	}
+	if !strings.HasPrefix(lines[1], "✓ ") || strings.HasPrefix(lines[0], "✓") {
+		t.Errorf("only the loaded key should be marked:\n%s", out.String())
+	}
+	if !strings.HasSuffix(lines[2], " -") {
+		t.Errorf("a key without a fingerprint should show a dash: %q", lines[2])
 	}
 }
