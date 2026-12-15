@@ -81,48 +81,103 @@ func crowdedModel(t *testing.T) Model {
 	return m
 }
 
-// TestFrame_FitsTheTerminal renders every screen at several terminal sizes and
-// checks that the frame is exactly one row shorter than the terminal and no
-// wider than it: a longer frame scrolls its top off, a wider one wraps.
+// frameStep is one thing done to a model before its frame is checked.
+type frameStep func(t *testing.T, m Model) Model
+
+// stepKeys presses keys through the root, without reading the disk.
+func stepKeys(ks ...string) frameStep {
+	return func(t *testing.T, m Model) Model {
+		for _, k := range ks {
+			m, _ = sendRoot(t, m, k)
+		}
+		return m
+	}
+}
+
+// stepGoTo switches to tab s.
+func stepGoTo(s Screen) frameStep {
+	return func(t *testing.T, m Model) Model {
+		m, _ = m.navigate(navigateMsg{to: s})
+		return m
+	}
+}
+
+// stepThen does steps in order.
+func stepThen(steps ...frameStep) frameStep {
+	return func(t *testing.T, m Model) Model {
+		for _, s := range steps {
+			m = s(t, m)
+		}
+		return m
+	}
+}
+
+// stepStatus shows an error message.
+func stepStatus(text string) frameStep {
+	return func(t *testing.T, m Model) Model {
+		m, _ = m.setStatus(statusError, text)
+		return m
+	}
+}
+
+// stepType types text one rune at a time.
+func stepType(text string) frameStep {
+	return func(t *testing.T, m Model) Model {
+		for _, r := range text {
+			next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+			m = next.(Model)
+		}
+		return m
+	}
+}
+
+// frameSizes are the terminal sizes every screen mode is checked at: the
+// smallest supported, two common ones, and a wide one with the details pane.
+var frameSizes = [][2]int{{80, 24}, {100, 30}, {140, 40}, {220, 60}}
+
+// frameMode is a named screen state to check at every size.
+type frameMode struct {
+	name string
+	do   frameStep
+}
+
+// checkFrameModes builds a crowded model for each mode and size, does the
+// mode's steps and checks that the frame fits the terminal exactly.
+func checkFrameModes(t *testing.T, modes []frameMode) {
+	t.Helper()
+	for _, size := range frameSizes {
+		for _, mode := range modes {
+			t.Run(fmt.Sprintf("%dx%d/%s", size[0], size[1], mode.name), func(t *testing.T) {
+				m := crowdedModel(t)
+				next, _ := m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+				assertFrameFits(t, mode.do(t, next.(Model)), size)
+			})
+		}
+	}
+}
+
+// assertFrameFits checks that the frame is exactly one row shorter than the
+// terminal and no wider than it: a longer frame scrolls its top off, a wider
+// one wraps.
+func assertFrameFits(t *testing.T, m Model, size [2]int) {
+	t.Helper()
+	lines := strings.Split(m.View(), "\n")
+	if len(lines) != size[1]-1 {
+		t.Errorf("frame has %d rows, want %d", len(lines), size[1]-1)
+	}
+	for i, l := range lines {
+		if w := lipgloss.Width(l); w > size[0] {
+			t.Errorf("row %d is %d columns wide, terminal has %d: %q", i, w, size[0], l)
+			break
+		}
+	}
+}
+
+// TestFrame_FitsTheTerminal renders every screen in its main modes at every
+// size in frameSizes. A screen's own modes may live in its test file, through
+// checkFrameModes.
 func TestFrame_FitsTheTerminal(t *testing.T) {
-	type step func(t *testing.T, m Model) Model
-	keysTo := func(ks ...string) step {
-		return func(t *testing.T, m Model) Model {
-			for _, k := range ks {
-				m, _ = sendRoot(t, m, k)
-			}
-			return m
-		}
-	}
-	goTo := func(s Screen) step {
-		return func(t *testing.T, m Model) Model {
-			m, _ = m.navigate(navigateMsg{to: s})
-			return m
-		}
-	}
-	then := func(steps ...step) step {
-		return func(t *testing.T, m Model) Model {
-			for _, s := range steps {
-				m = s(t, m)
-			}
-			return m
-		}
-	}
-	status := func(text string) step {
-		return func(t *testing.T, m Model) Model {
-			m, _ = m.setStatus(statusError, text)
-			return m
-		}
-	}
-	typeText := func(text string) step {
-		return func(t *testing.T, m Model) Model {
-			for _, r := range text {
-				next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
-				m = next.(Model)
-			}
-			return m
-		}
-	}
+	keysTo, goTo, then, status, typeText := stepKeys, stepGoTo, stepThen, stepStatus, stepType
 	busy := func(t *testing.T, m Model) Model {
 		next, _ := m.Update(busyMsg{label: strings.Repeat("restoring a backup with a long name ", 5), token: 1})
 		return next.(Model)
@@ -135,10 +190,7 @@ func TestFrame_FitsTheTerminal(t *testing.T) {
 	long := "/Users/someone/Downloads/projects/archive/old-laptop/.ssh/id_ed25519_backup_2019"
 	detail := then(goTo(ScreenKeys), keysTo("down", "enter"))
 
-	screens := []struct {
-		name string
-		do   step
-	}{
+	checkFrameModes(t, []frameMode{
 		{"keys", goTo(ScreenKeys)},
 		{"keys at the end", then(goTo(ScreenKeys), keysTo(end...))},
 		{"keys searching", then(goTo(ScreenKeys), keysTo("/", "d"))},
@@ -174,28 +226,7 @@ func TestFrame_FitsTheTerminal(t *testing.T) {
 		{"settings password", then(goTo(ScreenSettings), keysTo("enter", "enter", "enter", "enter"))},
 		{"settings missing ssh dir", then(goTo(ScreenSettings), keysTo("down", "enter", "ctrl+u"),
 			typeText("/"+strings.Repeat("no-such-directory/", 8)), keysTo("enter"))},
-	}
-	sizes := [][2]int{{80, 24}, {100, 30}, {140, 40}, {220, 60}}
-
-	for _, size := range sizes {
-		for _, sc := range screens {
-			t.Run(fmt.Sprintf("%dx%d/%s", size[0], size[1], sc.name), func(t *testing.T) {
-				m := crowdedModel(t)
-				next, _ := m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-				m = sc.do(t, next.(Model))
-				lines := strings.Split(m.View(), "\n")
-				if len(lines) != size[1]-1 {
-					t.Errorf("frame has %d rows, want %d", len(lines), size[1]-1)
-				}
-				for i, l := range lines {
-					if w := lipgloss.Width(l); w > size[0] {
-						t.Errorf("row %d is %d columns wide, terminal has %d: %q", i, w, size[0], l)
-						break
-					}
-				}
-			})
-		}
-	}
+	})
 }
 
 // Below the smallest size the frame is replaced by a notice that fits, and
