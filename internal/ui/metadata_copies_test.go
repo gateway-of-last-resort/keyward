@@ -63,3 +63,20 @@ func TestMetadataSurvivesWhileACopyRemains(t *testing.T) {
 		}
 	})
 }
+
+// A new key takes its place in name order, as after a rescan, and a forced
+// import over a listed file replaces its row instead of adding a second one.
+func TestWithKey(t *testing.T) {
+	ks := []keys.Key{{PrivateKeyPath: "/s/a"}, {PrivateKeyPath: "/s/c"}}
+	got := withKey(ks, keys.Key{PrivateKeyPath: "/s/b"})
+	if len(got) != 3 || got[1].PrivateKeyPath != "/s/b" {
+		t.Errorf("insert: %v", got)
+	}
+	got = withKey(got, keys.Key{PrivateKeyPath: "/s/c", Fingerprint: "new"})
+	if len(got) != 3 || got[2].Fingerprint != "new" {
+		t.Errorf("replace: %v", got)
+	}
+	if len(ks) != 2 || ks[1].Fingerprint != "" {
+		t.Errorf("the input slice was changed: %v", ks)
+	}
+}

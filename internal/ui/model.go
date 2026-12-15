@@ -353,7 +353,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.keyGenerated(msg)
 
 	case keyImportedMsg:
-		m.keys = append(m.keys, msg.key)
+		m.keys = withKey(m.keys, msg.key)
 		m = m.reaudit()
 		m, cmd := m.setStatus(statusSuccess, "imported "+msg.key.PrivateKeyPath)
 		return m, tea.Batch(cmd, m.trackNewKey(msg.key))
@@ -462,7 +462,7 @@ func (m Model) keyGenerated(msg keyGeneratedMsg) (Model, tea.Cmd) {
 			"key saved to %s (outside the SSH dir, so not shown in the list)", msg.key.PrivateKeyPath))
 		return m, tea.Batch(cmd, navigate(ScreenKeys))
 	}
-	m.keys = append(m.keys, msg.key)
+	m.keys = withKey(m.keys, msg.key)
 	m = m.reaudit()
 	m, cmd := m.setStatus(statusSuccess, "generated "+msg.key.PrivateKeyPath)
 	return m, tea.Batch(cmd, m.trackNewKey(msg.key), navigate(ScreenKeys))
@@ -952,6 +952,23 @@ func screenHint(s Screen) string {
 		return "↑/↓  navigate  ·  enter  select  ·  esc  back  ·  " + nav
 	}
 	return nav
+}
+
+// withKey returns ks with k in the place keys.Parse would list it, replacing
+// the entry for the same file (a forced import) instead of listing it twice.
+func withKey(ks []keys.Key, k keys.Key) []keys.Key {
+	out := slices.Clone(ks)
+	path := k.IdentityPath()
+	for i := range out {
+		if out[i].IdentityPath() == path {
+			out[i] = k
+			return out
+		}
+	}
+	i, _ := slices.BinarySearchFunc(out, path, func(e keys.Key, p string) int {
+		return strings.Compare(e.IdentityPath(), p)
+	})
+	return slices.Insert(out, i, k)
 }
 
 // fingerprintInUse reports whether a listed key has fingerprint fp. Metadata is
