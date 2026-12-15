@@ -638,3 +638,23 @@ func TestAudit_QuotedAndTrueFalseValues(t *testing.T) {
 		}
 	}
 }
+
+// Working files an interrupted operation left behind are hidden from the key
+// list and backups, so the audit is where they show up.
+func TestAudit_LeftoverFiles(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"id_work.rotate-tmp", ".tmp-123", "config.pre-restore", "notes.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var got []string
+	for _, r := range audit.Run(nil, nil, dir).Results {
+		if r.Message == "Leftover file from an interrupted operation" {
+			got = append(got, filepath.Base(r.KeyPath))
+		}
+	}
+	if strings.Join(got, ",") != ".tmp-123,config.pre-restore,id_work.rotate-tmp" {
+		t.Errorf("leftovers reported: %v", got)
+	}
+}

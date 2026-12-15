@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gateway-of-last-resort/keyward/internal/config"
+	"github.com/gateway-of-last-resort/keyward/internal/fsutil"
 	"github.com/gateway-of-last-resort/keyward/internal/keys"
 	"golang.org/x/crypto/ssh"
 )
@@ -473,6 +474,33 @@ func checkSSHAgent() []AuditResult {
 		})
 	}
 	return results
+}
+
+// newCheckLeftoverFiles reports working files an interrupted write, rotation
+// or restore left in the SSH dir. The key list and backups leave them out, so
+// a private key they hold would otherwise sit there unseen.
+func newCheckLeftoverFiles(dir string) SystemCheck {
+	return func() []AuditResult {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return nil
+		}
+		var results []AuditResult
+		for _, e := range entries {
+			if e.IsDir() || !fsutil.IsLeftover(e.Name()) {
+				continue
+			}
+			path := filepath.Join(dir, e.Name())
+			results = append(results, AuditResult{
+				KeyPath:  path,
+				Severity: Info,
+				Category: CategorySystem,
+				Message:  "Leftover file from an interrupted operation",
+				Fix:      "Check what it holds, then remove it: rm " + path,
+			})
+		}
+		return results
+	}
 }
 
 // behindPrivateDir reports whether a directory on the way to path lets

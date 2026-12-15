@@ -68,6 +68,7 @@ func Run(allKeys []keys.Key, cfg *config.Config, sshDir string) AuditReport {
 		newCheckConfigPermissions(sshDir),
 		checkPlatformPermissionModel,
 		checkSSHAgent,
+		newCheckLeftoverFiles(sshDir),
 	}
 
 	allResults := []AuditResult{}
