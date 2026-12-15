@@ -329,3 +329,18 @@ func TestLoad(t *testing.T) {
 		t.Error("a missing key directory is an error, so the caller keeps its state")
 	}
 }
+
+// A theme saved by the TUI must survive a later SSH-dir change and the other
+// way round: each writer changes only its own field.
+func TestUpdatePrefs_ThemeAndSSHDirCoexist(t *testing.T) {
+	vaultDir := t.TempDir()
+	if err := UpdatePrefs(vaultDir, func(p *storage.Prefs) { p.Theme = "og" }); err != nil {
+		t.Fatal(err)
+	}
+	if err := UpdatePrefs(vaultDir, func(p *storage.Prefs) { p.SSHDir = "/b" }); err != nil {
+		t.Fatal(err)
+	}
+	if got := LoadPrefs(vaultDir); got.Theme != "og" || got.SSHDir != "/b" {
+		t.Errorf("prefs = %+v", got)
+	}
+}

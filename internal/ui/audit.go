@@ -43,15 +43,15 @@ func newAuditModel(report audit.AuditReport) auditModel {
 func gradeColor(g audit.Grade) lipgloss.Color {
 	switch g {
 	case audit.GradeA:
-		return colGreen
+		return th.Success
 	case audit.GradeB:
-		return colCyan
+		return th.Info
 	case audit.GradeC:
-		return colYellow
+		return th.Warning
 	case audit.GradeD:
-		return lipgloss.Color("#fb923c")
+		return th.Caution
 	default:
-		return colRed
+		return th.Danger
 	}
 }
 

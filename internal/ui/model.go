@@ -97,6 +97,7 @@ var Version = "dev"
 // (first run) or ScreenUnlock (vault already initialised).
 func New(k []keys.Key, cfg *config.Config, report audit.AuditReport, sshDir, vaultDir string) Model {
 	masterKeyPath := filepath.Join(vaultDir, "master.key")
+	applyTheme(themeNamed(app.LoadPrefs(vaultDir).Theme))
 
 	var initialScreen Screen
 	var setupView setupModel
@@ -631,10 +632,6 @@ func (m Model) backupResult(msg backupResultMsg) (Model, tea.Cmd) {
 	return m, tea.Batch(cmd, m.reloadKeys())
 }
 
-var frameStyle = lipgloss.NewStyle().
-	Border(lipgloss.RoundedBorder()).
-	BorderForeground(ColorBorder)
-
 // View satisfies tea.Model.
 func (m Model) View() string {
 	title := m.titleBar()
@@ -815,24 +812,6 @@ func (m Model) propagateSize() Model {
 
 // --- title bar + tab bar ---
 
-var (
-	titleAppStyle   = lipgloss.NewStyle().Bold(true).Foreground(colText)
-	titleRightStyle = lipgloss.NewStyle().Foreground(colTextDim)
-	titleSepStyle   = lipgloss.NewStyle().Foreground(colBorder)
-
-	tabActiveStyle = lipgloss.NewStyle().
-			Bold(true).
-			Foreground(ColorMint).
-			BorderStyle(lipgloss.NormalBorder()).
-			BorderBottom(true).
-			BorderForeground(ColorMint).
-			Padding(0, 1)
-
-	tabInactiveStyle = lipgloss.NewStyle().
-				Foreground(colorDim).
-				Padding(0, 1)
-)
-
 func (m Model) titleBar() string {
 	w := m.innerWidth()
 	sep := titleSepStyle.Render(strings.Repeat("─", w))
@@ -875,12 +854,6 @@ func (m Model) titleBar() string {
 }
 
 // --- status bar ---
-
-var (
-	statusSepStyle = lipgloss.NewStyle().Foreground(colBorder)
-	statusBarStyle = lipgloss.NewStyle().Foreground(colTextDim)
-	errorBarStyle  = lipgloss.NewStyle().Foreground(colRed).Bold(true)
-)
 
 func (m Model) statusBar() string {
 	w := m.innerWidth()

@@ -56,7 +56,7 @@ func newSetupModel(vaultDir, masterKeyPath string) setupModel {
 
 	s := spinner.New()
 	s.Spinner = spinner.Dot
-	s.Style = lipgloss.NewStyle().Foreground(ColorMint)
+	s.Style = spinnerStyle
 
 	return setupModel{
 		vaultDir:      vaultDir,
@@ -161,7 +161,7 @@ func (m setupModel) view() string {
 	center := setupCenterStyle.Width(m.width)
 
 	sb.WriteString(center.Render(
-		lipgloss.NewStyle().Bold(true).Foreground(ColorMint).Padding(1, 0).Render("Welcome to Keyward"),
+		welcomeStyle.Render("Welcome to Keyward"),
 	))
 	sb.WriteString("\n")
 	sb.WriteString(center.Render(
@@ -212,7 +212,7 @@ func newUnlockModel(vaultDir, masterKeyPath string) unlockModel {
 
 	s := spinner.New()
 	s.Spinner = spinner.Dot
-	s.Style = lipgloss.NewStyle().Foreground(ColorMint)
+	s.Style = spinnerStyle
 
 	return unlockModel{
 		vaultDir:      vaultDir,
@@ -282,7 +282,7 @@ func (m unlockModel) view() string {
 	center := setupCenterStyle.Width(m.width)
 
 	sb.WriteString(center.Render(
-		lipgloss.NewStyle().Bold(true).Foreground(ColorMint).Padding(1, 0).Render("⚿  Keyward"),
+		welcomeStyle.Render("⚿  Keyward"),
 	))
 	sb.WriteString("\n\n")
 

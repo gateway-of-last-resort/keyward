@@ -9,7 +9,6 @@ import (
 	"github.com/charmbracelet/bubbles/textarea"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 
 	"github.com/gateway-of-last-resort/keyward/internal/app"
 	"github.com/gateway-of-last-resort/keyward/internal/audit"
@@ -79,37 +78,11 @@ func newKeyDetailModel(k keys.Key, results []audit.AuditResult, store *storage.S
 	ta.KeyMap.InsertNewline.SetEnabled(true)
 	// Focus is shown by the textarea's own left strip turning mint (dim when
 	// blurred), instead of a separate accent bar before the "Note" label.
-	ta.FocusedStyle.Prompt = lipgloss.NewStyle().Foreground(ColorMint)
-	ta.BlurredStyle.Prompt = lipgloss.NewStyle().Foreground(colorDim)
+	ta.FocusedStyle.Prompt = notePromptStyle
+	ta.BlurredStyle.Prompt = notePromptDimStyle
 	ta.Blur()
 	return keyDetailModel{key: k, findings: findings, meta: meta, noteInput: ta, inAgent: inAgent}
 }
-
-var (
-	detailLabelStyle = lipgloss.NewStyle().
-				Foreground(colLabel).
-				Bold(true).
-				Width(18)
-
-	detailValueStyle = lipgloss.NewStyle().Foreground(colText)
-
-	warnMsgStyle = lipgloss.NewStyle().Foreground(colYellow).Bold(true)
-
-	tagSelectedStyle = lipgloss.NewStyle().Foreground(ColorMint).Bold(true)
-	tagCursorStyle   = lipgloss.NewStyle().
-				Background(ColorSelBg).
-				Foreground(ColorFg).
-				Bold(true).
-				Padding(0, 1)
-	tagActiveCursorStyle = lipgloss.NewStyle().
-				Background(ColorSelBg).
-				Foreground(ColorMint).
-				Bold(true).
-				Padding(0, 1)
-	editSectionStyle = lipgloss.NewStyle().
-				Foreground(ColorLavender).
-				Bold(true)
-)
 
 // hints returns the context-sensitive key hints for the status bar so the
 // detail screen shows one hint line (in the bar) rather than a second copy

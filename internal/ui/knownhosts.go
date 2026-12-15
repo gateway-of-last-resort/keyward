@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 
 	"github.com/gateway-of-last-resort/keyward/internal/app"
 	"github.com/gateway-of-last-resort/keyward/internal/knownhosts"
@@ -143,11 +142,6 @@ func (m knownHostsModel) columns() (host, fp int) {
 	rest := m.width - (2 + 2 + khColType + 2)
 	host = min(max(rest-khColFP, khColHostMin), khColHost)
 	return host, max(rest-host, 8)
-}
-
-var khMarkerStyle = map[string]lipgloss.Style{
-	"revoked":        lipgloss.NewStyle().Foreground(colRed).Bold(true),
-	"cert-authority": lipgloss.NewStyle().Foreground(colCyan).Bold(true),
 }
 
 func (m knownHostsModel) view() string {

@@ -13,6 +13,8 @@ const prefsFile = "prefs.json"
 // Prefs holds user preferences persisted across sessions.
 type Prefs struct {
 	SSHDir string `json:"ssh_dir,omitempty"`
+	// Theme names the TUI colour theme; empty means the default.
+	Theme string `json:"theme,omitempty"`
 }
 
 // LoadPrefs reads preferences from vaultDir. Returns zero Prefs if the file

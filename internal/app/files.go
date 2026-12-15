@@ -140,6 +140,10 @@ func AbsPath(p string) (string, error) {
 	return filepath.Abs(keys.ExpandTilde(p))
 }
 
+// LoadPrefs reads the saved preferences; missing or unreadable prefs read as
+// the defaults.
+func LoadPrefs(vaultDir string) storage.Prefs { return storage.LoadPrefs(vaultDir) }
+
 // UpdatePrefs changes the saved preferences with fn, keeping the fields fn
 // does not touch.
 func UpdatePrefs(vaultDir string, fn func(*storage.Prefs)) error {

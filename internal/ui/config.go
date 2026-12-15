@@ -124,44 +124,6 @@ func (m configModel) validated() configModel {
 	return m
 }
 
-var (
-	paneHeaderStyle = lipgloss.NewStyle().
-			Bold(true).
-			Foreground(colText).
-			BorderStyle(lipgloss.NormalBorder()).
-			BorderBottom(true).
-			BorderForeground(colBorder)
-
-	// paneHeaderDimStyle keeps the underline on the unfocused pane so both
-	// headers always carry their rule.
-	paneHeaderDimStyle = lipgloss.NewStyle().
-				Foreground(colorDim).
-				BorderStyle(lipgloss.NormalBorder()).
-				BorderBottom(true).
-				BorderForeground(colBorder)
-
-	activeBlockStyle = lipgloss.NewStyle().
-				Background(ColorSelBg).
-				Foreground(ColorMint).
-				Bold(true)
-
-	// nameStyle is the bright-white default for host names and parameter values.
-	nameStyle = lipgloss.NewStyle().Foreground(colText)
-
-	activeParamStyle = lipgloss.NewStyle().
-				Background(ColorSelBg).
-				Foreground(colText)
-
-	// editingParamStyle marks the key while its value is being edited in place:
-	// mint text, no bg fill (the mint accent bar carries the selection).
-	editingParamStyle = lipgloss.NewStyle().Foreground(ColorMint)
-
-	commentedStyle = lipgloss.NewStyle().Foreground(colorComment)
-	paramKeyStyle  = lipgloss.NewStyle().Foreground(colLabel)
-	unsavedStyle   = lipgloss.NewStyle().Foreground(colYellow).Bold(true)
-	savedStyle     = lipgloss.NewStyle().Foreground(colGreen).Bold(true)
-)
-
 func validateParamKey(key string) error {
 	if key == "" || strings.ContainsAny(key, " \t") {
 		return fmt.Errorf("key must be a single word (e.g. IdentityFile)")

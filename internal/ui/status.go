@@ -47,14 +47,7 @@ func clearStatusAfter(token int) tea.Cmd {
 	})
 }
 
-var (
-	statusPrefix = map[statusLevel]string{statusError: "✗  ", statusNotice: "⚠  ", statusSuccess: "✓  "}
-	statusStyle  = map[statusLevel]lipgloss.Style{
-		statusError:   errorBarStyle,
-		statusNotice:  warnMsgStyle,
-		statusSuccess: savedStyle,
-	}
-)
+var statusPrefix = map[statusLevel]string{statusError: "✗  ", statusNotice: "⚠  ", statusSuccess: "✓  "}
 
 // setStatus shows text at level, replacing any current message, and starts the
 // fade timer for anything that is not an error.

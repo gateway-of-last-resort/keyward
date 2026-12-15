@@ -9,7 +9,6 @@ import (
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 
 	"github.com/gateway-of-last-resort/keyward/internal/app"
 	"github.com/gateway-of-last-resort/keyward/internal/keys"
@@ -75,7 +74,7 @@ func newGenerateModel(sshDir string) generateModel {
 
 	s := spinner.New()
 	s.Spinner = spinner.Dot
-	s.Style = lipgloss.NewStyle().Foreground(ColorMint)
+	s.Style = spinnerStyle
 
 	return generateModel{
 		sshDir:  sshDir,
@@ -84,20 +83,6 @@ func newGenerateModel(sshDir string) generateModel {
 		spinner: s,
 	}
 }
-
-var (
-	formLabelStyle = lipgloss.NewStyle().Foreground(colLabel).Bold(true).Width(20)
-	formErrorStyle = lipgloss.NewStyle().Foreground(colRed).Bold(true)
-
-	toggleOnStyle  = lipgloss.NewStyle().Foreground(colGreen).Bold(true)
-	toggleOffStyle = lipgloss.NewStyle().Foreground(colTextDim)
-
-	focusedHighlight = lipgloss.NewStyle().
-				Background(ColorSelBg).
-				Foreground(ColorMint).
-				Bold(true).
-				Padding(0, 1)
-)
 
 // fieldCount is the total number of focusable fields:
 // algorithm toggle + inCount text inputs + allowEmpty toggle.
