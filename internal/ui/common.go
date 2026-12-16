@@ -104,12 +104,13 @@ func deleteKeyCmd(k keys.Key) tea.Cmd {
 	}
 }
 
-// canAddToAgent reports whether A can load k: an agent to load into, a
-// private key it can read, and not loaded already.
 // agentField is a key's ssh-agent row, alike in the key list's panel and in
-// the details.
+// the details. A file that is not a recognized key has no fingerprint to look
+// up, so its row is unknown.
 func agentField(a app.Agent, fingerprint string) string {
 	switch {
+	case fingerprint == "":
+		return kit.Dash("")
 	case !a.Available && a.Note == "":
 		return kit.Faint("not available")
 	case !a.Available:
@@ -128,6 +129,8 @@ func agentMissing(a app.Agent) string {
 	return "ssh-agent not available: " + a.Note
 }
 
+// canAddToAgent reports whether A can load k: an agent to load into, a
+// private key it can read, and not loaded already.
 func canAddToAgent(d *appData, k keys.Key) bool {
 	return d.agent.Available && k.PrivateKeyPath != "" && k.Fingerprint != "" && !d.agent.Loaded[k.Fingerprint]
 }

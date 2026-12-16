@@ -124,6 +124,9 @@ func TestAgentField(t *testing.T) {
 		{"not loaded", app.Agent{Available: true, Loaded: map[string]bool{}}, "not loaded", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if got := stripANSI(agentField(tc.agent, "")); got != "-" {
+				t.Errorf("a key with no fingerprint shows %q, want -", got)
+			}
 			if got := stripANSI(agentField(tc.agent, "SHA256:x")); got != tc.field {
 				t.Errorf("agentField = %q, want %q", got, tc.field)
 			}
