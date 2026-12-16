@@ -86,11 +86,40 @@ func (l List) Window() (start, end int) {
 
 // Indicator says which items show, "1–11 of 43", or "" when all of them do.
 func (l List) Indicator() string {
-	if l.n <= l.rows {
+	start, end := l.Window()
+	return Indicator(start, end, l.n)
+}
+
+// Footer is what goes under the list: see the Footer function.
+func (l List) Footer() []string { return Footer(l.Indicator()) }
+
+// Indicator says which of total items or lines show, items[start:end], as
+// "1–11 of 43", or "" when all of them do. Every list and scrolled view uses
+// this one form; the keys that scroll belong in the hints, not here.
+func Indicator(start, end, total int) string {
+	if start <= 0 && end >= total {
 		return ""
 	}
-	start, end := l.Window()
-	return fmt.Sprintf("%d–%d of %d", start+1, end, l.n)
+	return fmt.Sprintf("%d–%d of %d", start+1, end, total)
+}
+
+// ListRows is how many of height lines a list of n items gets for its rows:
+// all of them when every item fits, else two fewer, for the Footer.
+func ListRows(n, height int) int {
+	if n <= height {
+		return height
+	}
+	return max(height-2, 1)
+}
+
+// Footer is what goes under a list or a scrolled view: nothing when
+// everything shows, else an empty line and the indicator, in line with the
+// row text.
+func Footer(indicator string) []string {
+	if indicator == "" {
+		return nil
+	}
+	return []string{"", Gutter(false) + Faint(indicator)}
 }
 
 // ListKeys are the movement keys every list has, for the ? help.

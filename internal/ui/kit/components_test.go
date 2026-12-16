@@ -77,6 +77,29 @@ func TestList_Navigation(t *testing.T) {
 
 // The window moves only when the cursor reaches an edge, and the indicator
 // says which items show.
+func TestFooter(t *testing.T) {
+	for _, tc := range []struct{ n, height, rows int }{
+		{n: 5, height: 10, rows: 10},
+		{n: 10, height: 10, rows: 10},
+		{n: 11, height: 10, rows: 8},
+		{n: 50, height: 2, rows: 1},
+	} {
+		if got := ListRows(tc.n, tc.height); got != tc.rows {
+			t.Errorf("ListRows(%d, %d) = %d, want %d", tc.n, tc.height, got, tc.rows)
+		}
+	}
+	if Footer("") != nil || NewList(3).SetRows(5).Footer() != nil {
+		t.Error("nothing to scroll needs no footer")
+	}
+	f := NewList(20).SetRows(ListRows(20, 10)).Footer()
+	if len(f) != 2 || f[0] != "" || !strings.HasSuffix(f[1], "1–8 of 20") || Width(f[1]) != 2+len("1-8 of 20") {
+		t.Errorf("footer = %q, want an empty line and the indicator after the gutter", f)
+	}
+	if got := Indicator(0, 27, 27); got != "" {
+		t.Errorf("a view that shows everything has no indicator: %q", got)
+	}
+}
+
 func TestList_WindowAndIndicator(t *testing.T) {
 	l := NewList(10).SetRows(4)
 	for range 5 {
