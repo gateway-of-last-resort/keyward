@@ -515,7 +515,7 @@ func (f Form) View() string {
 		}
 		lines = append(lines, f.row(i)...)
 		if fd.err != "" {
-			lines = append(lines, f.errorLine(fd))
+			lines = append(lines, f.errorLines(fd)...)
 		}
 		if i == f.focus {
 			focusBottom = len(lines)
@@ -534,13 +534,27 @@ func (f Form) View() string {
 	return strings.Join(lines[off:off+f.height], "\n")
 }
 
-// errorLine is the message under a field, starting in the value column.
-func (f Form) errorLine(fd Field) string {
+// maxErrorLines caps the message under a field; a longer one loses its
+// middle, so its cause at the end still shows.
+const maxErrorLines = 3
+
+// errorLines is the message under a field, starting in the value column and
+// wrapped to it.
+func (f Form) errorLines(fd Field) []string {
 	indent := strings.Repeat(" ", 2+formLabelWidth+2)
+	text, paint := "✗ "+fd.err, Danger
 	if fd.warn {
-		return indent + Warning(FitRight("⚠ "+fd.err, f.valueWidth()))
+		text, paint = "⚠ "+fd.err, Warning
 	}
-	return indent + Danger(FitRight("✗ "+fd.err, f.valueWidth()))
+	w := max(f.valueWidth(), 8)
+	lines := Wrap(text, w)
+	for total, cut := Width(text), 8; len(lines) > maxErrorLines && cut < total; cut += 8 {
+		lines = Wrap(FitMiddle(text, total-cut), w)
+	}
+	for i, l := range lines {
+		lines[i] = indent + paint(l)
+	}
+	return lines
 }
 
 func (f Form) row(i int) []string {

@@ -506,3 +506,19 @@ func TestHelp_Columns(t *testing.T) {
 		t.Errorf("descriptions too long for two columns put every key on its own line: %d lines", got)
 	}
 }
+
+// A long message under a field wraps in the value column, keeping its end.
+func TestForm_LongFieldErrorWraps(t *testing.T) {
+	msg := "identities is not a keyword ssh knows; check the spelling or the ssh_config man page for the right one"
+	f := NewForm("New parameter", TextField("key", "Key", "", "identities"), Button("go", "Add")).SetSize(80, 30)
+	f = f.SetWarning("key", msg)
+	view := ansi.Strip(f.View())
+	if !strings.Contains(view, "right one") || strings.Contains(view, "keywor…") {
+		t.Fatalf("the warning must wrap, not be cut:\n%s", view)
+	}
+	for _, l := range strings.Split(view, "\n") {
+		if Width(l) > 80-RightMargin {
+			t.Errorf("%q is %d cells", l, Width(l))
+		}
+	}
+}
