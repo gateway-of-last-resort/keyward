@@ -42,6 +42,11 @@ func showStatus(level statusLevel, text string) tea.Cmd {
 // statusToken or the tick is stale and ignored.
 type clearStatusMsg struct{ token int }
 
+// statusTimer starts the fade of a timed message. Tests swap it for one that
+// never fires: their helpers run commands to the end, and a 6 s tick would
+// hold each of them up.
+var statusTimer = clearStatusAfter
+
 func clearStatusAfter(token int) tea.Cmd {
 	return tea.Tick(statusTimeout, func(time.Time) tea.Msg {
 		return clearStatusMsg{token: token}
@@ -62,7 +67,7 @@ func (m Model) setStatus(level statusLevel, text string) (Model, tea.Cmd) {
 	if level == statusError {
 		return m, nil
 	}
-	return m, clearStatusAfter(m.statusToken)
+	return m, statusTimer(m.statusToken)
 }
 
 // clearStatus removes the current message.

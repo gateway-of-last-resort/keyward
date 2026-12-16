@@ -61,9 +61,12 @@ func runCmd(cmd tea.Cmd) tea.Msg {
 	return cmd()
 }
 
+// Messages never fade in tests: a test that needs one gone sends
+// clearStatusMsg itself.
+func init() { statusTimer = func(int) tea.Cmd { return nil } }
+
 // applyCmd runs cmd (one level of a batch) and feeds each resulting message back
-// into m. Commands those updates return are dropped: the fade timer sleeps for
-// statusTimeout and no test needs it to fire.
+// into m. Commands those updates return are dropped.
 func applyCmd(m Model, cmd tea.Cmd) Model {
 	msgs := []tea.Msg{runCmd(cmd)}
 	if batch, ok := msgs[0].(tea.BatchMsg); ok {
