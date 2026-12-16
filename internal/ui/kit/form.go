@@ -147,6 +147,7 @@ type Form struct {
 	width  int
 	height int
 	offset int
+	center bool // the button sits in the middle of the form, not under the labels
 }
 
 // NewForm builds a form; the focus starts on the first field that takes it.
@@ -157,6 +158,13 @@ func NewForm(title string, fields ...Field) Form {
 
 func (f Form) index(id string) int {
 	return slices.IndexFunc(f.fields, func(x Field) bool { return x.ID == id })
+}
+
+// CenterButton puts the button in the middle of the form's width: for a form
+// that stands alone in the middle of the screen (unlock, first run).
+func (f Form) CenterButton() Form {
+	f.center = true
+	return f
 }
 
 // SetSize gives the form the body size it draws in.
@@ -539,11 +547,15 @@ func (f Form) row(i int) []string {
 	fd := f.fields[i]
 	focused := i == f.focus
 	if fd.kind == kindButton {
-		text := "[ " + fd.Label + " ]"
+		// The fill shows the focus, so the button has no accent bar.
+		pill := buttonStyle.Render(fd.Label)
 		if focused {
-			return []string{Gutter(true) + focusStyle.Render(text)}
+			pill = pressStyle.Render(fd.Label)
 		}
-		return []string{Gutter(false) + textStyle.Render(text)}
+		if f.center {
+			return []string{strings.Repeat(" ", max((f.formWidth()-Width(pill))/2, 0)) + pill}
+		}
+		return []string{Gutter(false) + pill}
 	}
 	head := Gutter(focused) + labelStyle.Render(Pad(fd.Label, formLabelWidth)) + "  "
 	vw := f.valueWidth()

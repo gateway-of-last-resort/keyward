@@ -19,7 +19,9 @@ type Theme struct {
 	Border  lipgloss.Color // frame, separators, the empty part of the score bar
 	Label   lipgloss.Color // field labels and section titles
 	Accent  lipgloss.Color // selection bar, active tab, focus
-	SelBg   lipgloss.Color // fill behind the selected row
+	// OnAccent is text on an Accent fill: the focused form button.
+	OnAccent lipgloss.Color
+	SelBg    lipgloss.Color // fill behind the selected row
 
 	Success lipgloss.Color
 	Warning lipgloss.Color
@@ -46,6 +48,7 @@ var OG = Theme{
 	Border:     "#2A2A33",
 	Label:      "#C084FC",
 	Accent:     "#00E5A0",
+	OnAccent:   "#14131F",
 	SelBg:      "#2E2B45",
 	Success:    "#00E5A0",
 	Warning:    "#F59E0B",
@@ -92,7 +95,6 @@ func SetTheme(t Theme) {
 
 var (
 	faintStyle    lipgloss.Style
-	textStyle     lipgloss.Style
 	labelStyle    lipgloss.Style
 	accentStyle   lipgloss.Style
 	selStyle      lipgloss.Style
@@ -100,6 +102,8 @@ var (
 	dangerStyle   lipgloss.Style
 	warningStyle  lipgloss.Style
 	focusStyle    lipgloss.Style
+	buttonStyle   lipgloss.Style
+	pressStyle    lipgloss.Style
 	toneStyle     map[Tone]lipgloss.Style
 	toneBadgeFill map[Tone]lipgloss.Style
 )
@@ -107,7 +111,6 @@ var (
 func buildStyles() {
 	t, plain := current, lipgloss.NewStyle
 	faintStyle = plain().Foreground(t.Faint)
-	textStyle = plain().Foreground(t.Text)
 	labelStyle = plain().Foreground(t.Label).Bold(true)
 	accentStyle = plain().Foreground(t.Accent).Bold(true)
 	selStyle = plain().Background(t.SelBg).Foreground(t.Accent).Bold(true)
@@ -115,6 +118,8 @@ func buildStyles() {
 	dangerStyle = plain().Foreground(t.Danger).Bold(true)
 	warningStyle = plain().Foreground(t.Warning).Bold(true)
 	focusStyle = plain().Background(t.SelBg).Foreground(t.Accent).Bold(true)
+	buttonStyle = plain().Background(t.SelBg).Foreground(t.Comment).Padding(0, 1)
+	pressStyle = plain().Background(t.Accent).Foreground(t.OnAccent).Bold(true).Padding(0, 1)
 	toneStyle = map[Tone]lipgloss.Style{
 		ToneOK:      plain().Foreground(t.Success),
 		ToneInfo:    plain().Foreground(t.Info),

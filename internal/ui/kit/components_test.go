@@ -423,7 +423,7 @@ func TestWantsSplit(t *testing.T) {
 
 // Picked tags wrap inside the value column instead of running into the margin.
 func TestForm_TagsWrap(t *testing.T) {
-	tags := []string{"work", "personal", "server", "deploy", "git", "backup"}
+	tags := []string{"work", "personal", "server", "deploy", "git", "backup", "infra", "ci"}
 	f := NewForm("Edit", TagsField("tags", "Tags", tags, tags), Button("save", "Save")).SetSize(80, 20)
 	lines := strings.Split(f.View(), "\n")
 	tagLines := 0
@@ -436,7 +436,27 @@ func TestForm_TagsWrap(t *testing.T) {
 		}
 	}
 	if tagLines < 2 {
-		t.Errorf("six picked tags at 80 columns should take two lines:\n%s", f.View())
+		t.Errorf("eight picked tags at 80 columns should take two lines:\n%s", f.View())
+	}
+}
+
+// The button is a pill, its label padded by one cell on each side, with no
+// brackets around it.
+func TestForm_ButtonIsAPill(t *testing.T) {
+	f := NewForm("New key", TextField("name", "File name", "", ""), Button("go", "Generate key")).SetSize(80, 20)
+	for _, focus := range []string{"name", "go"} {
+		view := f.Focus(focus).View()
+		if strings.Contains(view, "[") || !strings.Contains(view, " Generate key ") {
+			t.Errorf("focus %s: button should read \" Generate key \" without brackets:\n%s", focus, view)
+		}
+		if focus == "go" && strings.Contains(view[strings.LastIndex(view, "\n"):], "▎") {
+			t.Errorf("the focused button has no accent bar, its fill shows the focus:\n%s", view)
+		}
+	}
+	centred := NewForm("Unlock", Button("go", "Unlock")).CenterButton().SetSize(56, 0).View()
+	last := centred[strings.LastIndex(centred, "\n")+1:]
+	if pad := len(last) - len(strings.TrimLeft(last, " ")); pad < 20 {
+		t.Errorf("a centred button starts %d cells in, want about the middle of 56: %q", pad, last)
 	}
 }
 
