@@ -100,12 +100,16 @@ func Wrap(s string, width int) []string {
 				case lw == 0 && ww <= width:
 					line, lw, word = word, ww, ""
 				case lw == 0:
-					head := ansi.Truncate(word, width, "")
-					if head == "" { // a two-cell character in a one-cell line
-						head = string([]rune(word)[:1])
+					// One pass over the word: cutting it a line at a time
+					// rescans the rest each time, which a 2 MB known_hosts
+					// line makes quadratic.
+					parts := strings.Split(ansi.Hardwrap(word, width, false), "\n")
+					if parts[0] == "" && len(parts) > 1 { // a two-cell character in a one-cell line
+						parts = parts[1:]
 					}
-					lines = append(lines, head)
-					word = word[len(head):]
+					last := len(parts) - 1
+					lines = append(lines, parts[:last]...)
+					line, lw, word = parts[last], Width(parts[last]), ""
 				case lw+1+ww <= width:
 					line, lw, word = line+" "+word, lw+1+ww, ""
 				default:

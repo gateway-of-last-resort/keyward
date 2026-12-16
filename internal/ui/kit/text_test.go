@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestFitRight(t *testing.T) {
@@ -125,5 +126,19 @@ func TestFitMiddle(t *testing.T) {
 	}
 	if FitMiddle("short", 10) != "short" {
 		t.Error("a string that fits is left alone")
+	}
+}
+
+// Wrap goes over a long word once: a 2 MB known_hosts line must not stall the
+// UI. Cutting it a line at a time took seconds at this size.
+func TestWrap_LongWordIsLinear(t *testing.T) {
+	word := strings.Repeat("abcdefgh", 64<<10) // 512 KB, no spaces
+	start := time.Now()
+	lines := Wrap(word, 70)
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("wrapping a 512 KB word took %v", d)
+	}
+	if len(lines) != (len(word)+69)/70 || strings.Join(lines, "") != word {
+		t.Fatalf("got %d lines, want %d, joined back equal = %v", len(lines), (len(word)+69)/70, strings.Join(lines, "") == word)
 	}
 }
