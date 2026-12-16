@@ -6,6 +6,7 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/gateway-of-last-resort/keyward/internal/audit"
 	"github.com/gateway-of-last-resort/keyward/internal/ui/kit"
 )
 
@@ -59,7 +60,18 @@ var (
 	// commentedStyle tones commented-out config lines down without hiding them.
 	commentedStyle lipgloss.Style
 	paramKeyStyle  lipgloss.Style
+
+	// audit grade letter, A in the success colour down to F in danger
+	gradeStyles map[audit.Grade]lipgloss.Style
 )
+
+// gradeStyle is how the audit grade letter g is drawn.
+func gradeStyle(g audit.Grade) lipgloss.Style {
+	if s, ok := gradeStyles[g]; ok {
+		return s
+	}
+	return gradeStyles[audit.GradeF]
+}
 
 func buildStyles() {
 	plain := lipgloss.NewStyle
@@ -90,6 +102,14 @@ func buildStyles() {
 	editingParamStyle = plain().Foreground(th.Accent)
 	commentedStyle = plain().Foreground(th.Comment)
 	paramKeyStyle = plain().Foreground(th.Label)
+
+	gradeStyles = map[audit.Grade]lipgloss.Style{
+		audit.GradeA: plain().Bold(true).Foreground(th.Success),
+		audit.GradeB: plain().Bold(true).Foreground(th.Info),
+		audit.GradeC: plain().Bold(true).Foreground(th.Warning),
+		audit.GradeD: plain().Bold(true).Foreground(th.Caution),
+		audit.GradeF: plain().Bold(true).Foreground(th.Danger),
+	}
 }
 
 // ── Score bar ─────────────────────────────────────────────────────────────────

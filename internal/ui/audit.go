@@ -9,7 +9,6 @@ import (
 
 	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 
 	"github.com/gateway-of-last-resort/keyward/internal/app"
 	"github.com/gateway-of-last-resort/keyward/internal/audit"
@@ -43,21 +42,6 @@ func newAuditModel(report audit.AuditReport) auditModel {
 		items:  items,
 		list:   kit.NewList(len(items)),
 		filter: kit.NewFilter("severity, file or finding"),
-	}
-}
-
-func gradeColor(g audit.Grade) lipgloss.Color {
-	switch g {
-	case audit.GradeA:
-		return th.Success
-	case audit.GradeB:
-		return th.Info
-	case audit.GradeC:
-		return th.Warning
-	case audit.GradeD:
-		return th.Caution
-	default:
-		return th.Danger
 	}
 }
 
@@ -370,7 +354,7 @@ func (m auditModel) view() string {
 // gradeLines are the score bar and the counts by severity.
 func (m auditModel) gradeLines() []string {
 	r := m.report
-	grade := lipgloss.NewStyle().Bold(true).Foreground(gradeColor(r.Grade)).Render(string(r.Grade))
+	grade := gradeStyle(r.Grade).Render(string(r.Grade))
 	counts := strings.Join([]string{
 		kit.Toned(kit.ToneDanger, fmt.Sprintf("%d critical", r.CriticalCount)),
 		kit.Toned(kit.ToneWarning, countNoun(r.WarningCount, "warning", "warnings")),
