@@ -148,7 +148,7 @@ func (m knownHostsModel) update(msg tea.Msg) (knownHostsModel, tea.Cmd) {
 		return m, nil
 	}
 	switch {
-	case kit.KeyFilter.Is(press):
+	case kit.KeyFilter.Is(press) && len(m.entries) > 0:
 		if m.filter.Query() == "" {
 			m.unfiltered, m.unfilteredAt = m.visible(), m.list.Cursor()
 		}

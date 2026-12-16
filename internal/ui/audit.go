@@ -293,7 +293,7 @@ func (m auditModel) updateKey(msg tea.KeyMsg) (auditModel, tea.Cmd) {
 		return m, nil
 	}
 	switch {
-	case kit.KeyFilter.Is(msg):
+	case kit.KeyFilter.Is(msg) && len(m.items) > 0:
 		if m.filter.Query() == "" {
 			m.unfiltered, m.unfilteredAt = m.visible(), m.list.Cursor()
 		}

@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/gateway-of-last-resort/keyward/internal/app"
+	"github.com/gateway-of-last-resort/keyward/internal/audit"
 	"github.com/gateway-of-last-resort/keyward/internal/keys"
 )
 
@@ -133,7 +134,7 @@ func TestQuit_AsksAboutUnsavedConfig(t *testing.T) {
 // §4.8: q while searching types the letter instead of quitting.
 func TestNav_QDoesNotQuitWhileSearching(t *testing.T) {
 	m := Model{active: ScreenKeys}
-	m.keyList = newKeyListModel(nil, nil, "")
+	m.keyList = newKeyListModel([]keys.Key{keyNamed("id_a")}, nil, "")
 	m, _ = sendRoot(t, m, "/")
 	next, cmd := m.Update(k("q"))
 	m = next.(Model)
@@ -584,5 +585,29 @@ func TestDeleteKey_RunsBusy(t *testing.T) {
 		t.Fatalf("y runs a busy sequence, got %T", runCmd(cmd))
 	} else if _, ok := runCmd(seq[0]).(busyMsg); !ok {
 		t.Fatal("the operation starts by showing the spinner")
+	}
+}
+
+// TestFilter_NotOnAnEmptyList pins '/' to the lists the hint offers it on:
+// with nothing listed there is nothing to filter.
+func TestFilter_NotOnAnEmptyList(t *testing.T) {
+	tests := []struct {
+		name   string
+		screen screen
+	}{
+		{"keys", keyTab(keyData(), 80, 20)},
+		{"audit", newAuditModel(audit.AuditReport{}).setSize(80, 20)},
+		{"known hosts", knownHostsModel{width: 80, height: 20}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s, _ := tt.screen.handle(k("/"))
+			if s.capturing() {
+				t.Error("/ opened a filter over an empty list")
+			}
+			if strings.Contains(hintsOf(s.bindings()), "/ filter") {
+				t.Error("the hints offer a filter over an empty list")
+			}
+		})
 	}
 }

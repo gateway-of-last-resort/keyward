@@ -384,7 +384,7 @@ func (m keyListModel) handle(msg tea.Msg) (screen, tea.Cmd) {
 		return m, nil
 	}
 	switch {
-	case kit.KeyFilter.Is(km):
+	case kit.KeyFilter.Is(km) && len(m.items) > 0:
 		if path := m.selectedPath(); path != "" {
 			m.before = path
 		}
