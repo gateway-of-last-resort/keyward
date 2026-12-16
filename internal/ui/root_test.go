@@ -541,3 +541,19 @@ func TestAskChoice_EscCancels(t *testing.T) {
 		})
 	}
 }
+
+// The movement keys every tab has are listed once, under Everywhere.
+func TestHelp_MovementKeysAreEverywhere(t *testing.T) {
+	m := fullModel(t)
+	view := stripANSI(strings.Join(m.helpView(), "\n"))
+	split := strings.Index(view, "Everywhere")
+	if split < 0 {
+		t.Fatalf("no Everywhere section:\n%s", view)
+	}
+	screen, everywhere := view[:split], view[split:]
+	for _, k := range []string{"↑/↓", "g/G", "pgup/pgdn"} {
+		if strings.Contains(screen, k) || !strings.Contains(everywhere, k) {
+			t.Errorf("%s belongs under Everywhere only:\n%s", k, view)
+		}
+	}
+}

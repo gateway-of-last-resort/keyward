@@ -116,34 +116,54 @@ type HelpSection struct {
 // Help renders sections as the ? help: a title line each, then the bindings in
 // two columns.
 func Help(sections []HelpSection, width int) []string {
+	type row struct{ key, desc string }
+	cols := make([][2][]row, len(sections))
+	var keyW, descW [2]int // per column, over every section
+	for i, s := range sections {
+		var all []row
+		for _, b := range s.Keys {
+			if b.Enabled() {
+				all = append(all, row{b.Help().Key, b.Help().Desc})
+			}
+		}
+		half := (len(all) + 1) / 2
+		cols[i] = [2][]row{all[:half], all[half:]}
+		for c := range 2 {
+			for _, r := range cols[i][c] {
+				keyW[c] = max(keyW[c], Width(r.key))
+				descW[c] = max(descW[c], Width(r.desc))
+			}
+		}
+	}
+	// One layout for every section, so the columns line up down the page; a
+	// window too narrow for two columns gets one.
+	const gutter, gap = 2, 4
+	room := width - RightMargin
+	left := gutter + keyW[0] + 2 + descW[0]
+	two := left+gap+keyW[1]+2+descW[1] <= room
+	cell := func(r row, kw, w int) string {
+		return Pad(r.key, kw) + "  " + FitRight(r.desc, max(w-kw-2, 1))
+	}
+	oneW := max(keyW[0], keyW[1])
 	var lines []string
-	col := max((width-2)/2, 20)
 	for i, s := range sections {
 		if i > 0 {
 			lines = append(lines, "")
 		}
 		lines = append(lines, Section(s.Title, width))
-		var keys []key.Binding
-		for _, b := range s.Keys {
-			if b.Enabled() {
-				keys = append(keys, b)
+		l, r := cols[i][0], cols[i][1]
+		if !two {
+			for _, x := range append(append([]row{}, l...), r...) {
+				lines = append(lines, strings.Repeat(" ", gutter)+cell(x, oneW, room-gutter))
 			}
+			continue
 		}
-		keyW := 0
-		for _, b := range keys {
-			keyW = max(keyW, Width(b.Help().Key))
-		}
-		cell := func(b key.Binding) string {
-			return Pad(b.Help().Key, keyW) + "  " + b.Help().Desc
-		}
-		half := (len(keys) + 1) / 2
-		for r := range half {
-			left := "  " + FitRight(cell(keys[r]), col-2)
-			line := Pad(left, col)
-			if r+half < len(keys) {
-				line += FitRight(cell(keys[r+half]), width-col)
+		for j := range l {
+			line := strings.Repeat(" ", gutter) + Pad(cell(l[j], keyW[0], left-gutter), left-gutter)
+			if j < len(r) {
+				line += strings.Repeat(" ", gap) + cell(r[j], keyW[1], room-left-gap)
 			}
-			lines = append(lines, line)
+			lines = append(lines, strings.TrimRight(line, " "))
 		}
 	}
 	return lines

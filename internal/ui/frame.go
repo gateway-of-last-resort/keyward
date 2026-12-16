@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/key"
@@ -41,6 +42,9 @@ func (m Model) View() string {
 	var body []string
 	if m.helpOpen {
 		body = m.helpView()
+		if len(body) > rows && rows > 1 {
+			body = append(body[:rows-1], kit.Faint("  … the window is too short to list every key"))
+		}
 	} else {
 		body = strings.Split(strings.TrimRight(m.viewTop(), "\n"), "\n")
 	}
@@ -179,16 +183,33 @@ func (m Model) hintsBar() []string {
 
 // helpView lists every key of the screen on top, then the ones that work
 // everywhere.
+// movement are the help keys of the list and scroll keys every tab has; the
+// help lists them once, under Everywhere, not again for each screen.
+var movement = map[string]bool{}
+
+func init() {
+	for _, k := range []kit.Key{kit.KeyUp, kit.KeyDown, kit.KeyMove, kit.KeyTop, kit.KeyBottom,
+		kit.KeyEnds, kit.KeyPageUp, kit.KeyPageDown, kit.KeyPage} {
+		movement[k.Bind("").Help().Key] = true
+	}
+}
+
 func (m Model) helpView() []string {
 	top := m.top()
 	keys := top.bindings()
 	if hb, ok := top.(helpBinder); ok {
 		keys = hb.helpBindings()
 	}
+	keys = slices.DeleteFunc(slices.Clone(keys), func(b key.Binding) bool { return movement[b.Help().Key] })
+	// The first four fill the left column, the rest the right: the long keys
+	// (g/G, tab / shift+tab) go right so the left column stays narrow.
 	everywhere := []key.Binding{
-		kit.KeyTabs.Bind("next / previous screen"),
+		kit.KeyMove.Bind("move"),
+		kit.KeyPage.Bind("page"),
 		kit.KeyJump.Bind("go to screen"),
 		kit.KeyHelp.Bind("this help"),
+		kit.KeyEnds.Bind("first / last"),
+		kit.KeyTabs.Bind("next / previous screen"),
 		kit.KeyQuit.Bind("quit"),
 	}
 	return kit.Help([]kit.HelpSection{

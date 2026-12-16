@@ -6,6 +6,7 @@ import (
 
 	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 )
 
 func press(s string) tea.KeyMsg {
@@ -469,5 +470,39 @@ func TestForm_AreaTakesManyLines(t *testing.T) {
 	f, _, _ = f.Update(press("enter"))
 	if got := strings.Count(f.Value("note"), "\n"); got != before+1 {
 		t.Fatalf("enter on line %d added no line: %d newlines", before+1, got)
+	}
+}
+
+// The help lines up its second column across sections and falls back to one
+// column when two do not fit; nothing runs past the margin or gets cut.
+func TestHelp_Columns(t *testing.T) {
+	sections := []HelpSection{
+		{Title: "Keys on Audit", Keys: []key.Binding{KeyCopy.Bind("copy path"), KeyDelete.Bind("remove"), KeyFilter.Bind("filter")}},
+		{Title: "Everywhere", Keys: []key.Binding{KeyTabs.Bind("next / previous screen"), KeyJump.Bind("go to screen"), KeyHelp.Bind("this help"), KeyQuit.Bind("quit")}},
+	}
+	at := func(lines []string, word, mark string) int {
+		for _, l := range lines {
+			if p := ansi.Strip(l); strings.Contains(p, word) {
+				return Width(p[:strings.Index(p, mark)])
+			}
+		}
+		return -1
+	}
+	for _, width := range []int{78, 100, 138, 218} {
+		lines := Help(sections, width)
+		for _, l := range lines {
+			if Width(l) > width-RightMargin || strings.Contains(ansi.Strip(l), "…") {
+				t.Errorf("width %d: %q (%d cells)", width, l, Width(l))
+			}
+		}
+		if a, b := at(lines, "filter", "/"), at(lines, "this help", "?"); a != b || a < 0 {
+			t.Errorf("width %d: the second column starts at %d in one section and %d in the other", width, a, b)
+		}
+	}
+	narrow := []HelpSection{{Title: "Keys", Keys: []key.Binding{
+		KeyCopy.Bind("copy the public key of the selected key to the clipboard"), KeyDelete.Bind("delete the key files after asking"),
+		KeyAdd.Bind("generate a new key"), KeyImport.Bind("import a key from a file")}}}
+	if got := len(Help(narrow, 78)); got != 1+4 {
+		t.Errorf("descriptions too long for two columns put every key on its own line: %d lines", got)
 	}
 }
