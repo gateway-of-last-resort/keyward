@@ -184,10 +184,11 @@ type keyGeneratedMsg struct{ key keys.Key }
 // keyImportedMsg is emitted after an external key is copied into the SSH dir.
 type keyImportedMsg struct{ key keys.Key }
 
-// importKeyCmd imports the private key at path into sshDir with secure perms.
-func importKeyCmd(sshDir, path string) tea.Cmd {
+// importKeyCmd imports the private key at path into sshDir with secure perms,
+// over a key of the same name when force is set.
+func importKeyCmd(sshDir, path string, force bool) tea.Cmd {
 	return func() tea.Msg {
-		k, err := app.ImportKey(sshDir, path, false)
+		k, err := app.ImportKey(sshDir, path, force)
 		if err != nil {
 			return errMsg{err}
 		}

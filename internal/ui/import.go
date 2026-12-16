@@ -75,17 +75,7 @@ func (m importModel) submit() (importModel, tea.Cmd) {
 // run imports the key off the event loop. The result comes back to the form so
 // that a failure can be shown under the path.
 func (m importModel) run(path string, overwrite bool) tea.Cmd {
-	cmd := importKeyCmd(m.sshDir, path)
-	if overwrite {
-		sshDir := m.sshDir
-		cmd = func() tea.Msg {
-			k, err := app.ImportKey(sshDir, path, true)
-			if err != nil {
-				return errMsg{err}
-			}
-			return keyImportedMsg{key: k}
-		}
-	}
+	cmd := importKeyCmd(m.sshDir, path, overwrite)
 	return func() tea.Msg { return importResultMsg{cmd()} }
 }
 
