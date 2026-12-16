@@ -164,6 +164,15 @@ func (f agentForm) handle(msg tea.Msg) (screen, tea.Cmd) {
 	return f, cmd
 }
 
+// fieldError puts a wrong passphrase under the field, so it can be retyped.
+func (f agentForm) fieldError(field app.Field, err error) (screen, bool) {
+	if field != app.FieldPassphrase {
+		return f, false
+	}
+	f.form = f.form.SetError(string(field), err.Error())
+	return f, true
+}
+
 func (f agentForm) view() string            { return f.form.View() }
 func (f agentForm) bindings() []key.Binding { return f.form.Keys() }
 func (f agentForm) capturing() bool         { return true }

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -76,5 +77,36 @@ func TestAgentForm(t *testing.T) {
 	m, _ = sendRoot(t, m, "esc")
 	if _, open := m.top().(agentForm); open {
 		t.Error("esc closes the form")
+	}
+}
+
+// A wrong passphrase comes back as an errMsg naming the passphrase field: it
+// goes under the field of the open form, not to the message area.
+func TestAgentForm_WrongPassphraseUnderTheField(t *testing.T) {
+	key := keys.Key{PrivateKeyPath: "/ssh/k", Fingerprint: "SHA256:k", HasPassphrase: true}
+	m := applyUI(Model{active: ScreenKeys, width: 100, height: 30}, addKeyToAgent(key))
+	err := &app.FieldError{Field: app.FieldPassphrase, Err: errors.New("wrong passphrase")}
+	next, _ := m.Update(errMsg{err})
+	m = next.(Model)
+	if f := topIs[agentForm](t, m); f.form.Error("passphrase") != "wrong passphrase" {
+		t.Errorf("error under the field = %q", f.form.Error("passphrase"))
+	}
+	if m.status.text != "" {
+		t.Errorf("the message area should stay empty: %q", m.status.text)
+	}
+	// Without a form that takes it, the same error goes to the message area.
+	next, _ = Model{active: ScreenKeys, width: 100, height: 30}.Update(errMsg{err})
+	if next.(Model).status.text != "wrong passphrase" {
+		t.Error("an error no form takes is shown in the message area")
+	}
+}
+
+// A layer with no summary of its own keeps the tab's in the header.
+func TestHeader_LayerKeepsTabSummary(t *testing.T) {
+	m := Model{active: ScreenKeys, width: 100, height: 30, keys: keyFixture()}
+	m = m.refreshAll()
+	m = applyUI(m, addKeyToAgent(keys.Key{PrivateKeyPath: "/ssh/k", HasPassphrase: true}))
+	if line := m.header()[0]; !strings.Contains(line, m.keyList.summary()) {
+		t.Errorf("header over a layer = %q, want the tab's %q", line, m.keyList.summary())
 	}
 }

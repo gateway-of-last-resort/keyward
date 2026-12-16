@@ -3,10 +3,14 @@ package app
 import (
 	"bytes"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+
+	xagent "golang.org/x/crypto/ssh/agent"
 
 	"github.com/gateway-of-last-resort/keyward/internal/config"
 	"github.com/gateway-of-last-resort/keyward/internal/keys"
@@ -342,5 +346,56 @@ func TestUpdatePrefs_ThemeAndSSHDirCoexist(t *testing.T) {
 	}
 	if got := LoadPrefs(vaultDir); got.Theme != "og" || got.SSHDir != "/b" {
 		t.Errorf("prefs = %+v", got)
+	}
+}
+
+// privateAgent serves an in-memory ssh-agent on a socket of its own and
+// points SSH_AUTH_SOCK at it, so a test never touches the user's agent.
+func privateAgent(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("no ssh-agent support on Windows")
+	}
+	dir, err := os.MkdirTemp("", "kwa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	l, err := net.Listen("unix", filepath.Join(dir, "s"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	keyring := xagent.NewKeyring()
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() { _ = xagent.ServeAgent(keyring, c) }()
+		}
+	}()
+	t.Setenv("SSH_AUTH_SOCK", filepath.Join(dir, "s"))
+}
+
+// A wrong passphrase for the agent is blamed on the passphrase field; the
+// right one loads the key.
+func TestAddToAgent_WrongPassphraseIsAFieldError(t *testing.T) {
+	privateAgent(t)
+	dir := t.TempDir()
+	k, err := GenerateKey(dir, keys.GenerateOptions{Algorithm: keys.AlgorithmEd25519, Filename: "k", Passphrase: []byte("right")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = AddToAgent(k, []byte("wrong"))
+	if f, ok := FieldOf(err); !ok || f != FieldPassphrase {
+		t.Fatalf("err = %v, field %q", err, f)
+	}
+	if err := AddToAgent(k, []byte("right")); err != nil {
+		t.Fatal(err)
+	}
+	if st := AgentState(); !st.Available || !st.Loaded[k.Fingerprint] {
+		t.Errorf("agent state after adding: %+v", st)
 	}
 }

@@ -507,6 +507,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.navigate(msg)
 
 	case errMsg:
+		if field, ok := app.FieldOf(msg.err); ok && isTab(m.active) {
+			if fe, ok := m.top().(fieldErrorTaker); ok {
+				if sc, took := fe.fieldError(field, msg.err); took {
+					return m.withTop(sc).propagateSize(), nil
+				}
+			}
+		}
 		return m.setStatus(statusError, msg.err.Error())
 
 	case statusMsg:

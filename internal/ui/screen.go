@@ -40,6 +40,14 @@ type screen interface {
 	refresh(d *appData) screen
 }
 
+// fieldErrorTaker is a screen with a form. An operation failure the root
+// receives as errMsg that names a field (app.FieldOf) goes to the screen on
+// top when it takes it, to show under that field instead of in the message
+// area. ok reports whether the screen has such a field.
+type fieldErrorTaker interface {
+	fieldError(field app.Field, err error) (s screen, ok bool)
+}
+
 // helpBinder is a screen whose ? help lists more keys than its hints, such
 // as the movement keys every list has.
 type helpBinder interface {

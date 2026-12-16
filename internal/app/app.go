@@ -60,6 +60,7 @@ const (
 	FieldDirectory       Field = "directory"
 	FieldBits            Field = "bits"
 	FieldPath            Field = "path"
+	FieldPassphrase      Field = "passphrase"
 	FieldCurrentPassword Field = "current-password"
 	FieldNewPassword     Field = "new-password"
 	FieldSSHDir          Field = "ssh-dir"

@@ -112,7 +112,8 @@ func DeleteKey(k keys.Key) error {
 }
 
 // AddToAgent loads k into the ssh-agent, decrypting it with passphrase when it
-// is encrypted. The passphrase is zeroed before AddToAgent returns.
+// is encrypted; a wrong or missing passphrase is blamed on FieldPassphrase.
+// The passphrase is zeroed before AddToAgent returns.
 func AddToAgent(k keys.Key, passphrase []byte) error {
 	defer crypto.ZeroBytes(passphrase)
 	pem, err := os.ReadFile(k.PrivateKeyPath)
@@ -124,7 +125,11 @@ func AddToAgent(k keys.Key, passphrase []byte) error {
 	if comment == "" {
 		comment = filepath.Base(k.PrivateKeyPath)
 	}
-	return kagent.Add(pem, passphrase, comment)
+	err = kagent.Add(pem, passphrase, comment)
+	if errors.Is(err, kagent.ErrWrongPassphrase) || errors.Is(err, kagent.ErrPassphraseRequired) {
+		return onField(FieldPassphrase, err)
+	}
+	return err
 }
 
 // PublicKeyLine is the first line of k's public file, without control

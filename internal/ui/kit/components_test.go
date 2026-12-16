@@ -397,3 +397,22 @@ func TestWantsSplit(t *testing.T) {
 		t.Error("the pane appears at a terminal SplitMin wide, whose body is 2 narrower")
 	}
 }
+
+// Picked tags wrap inside the value column instead of running into the margin.
+func TestForm_TagsWrap(t *testing.T) {
+	tags := []string{"work", "personal", "server", "deploy", "git", "backup"}
+	f := NewForm("Edit", TagsField("tags", "Tags", tags, tags), Button("save", "Save")).SetSize(80, 20)
+	lines := strings.Split(f.View(), "\n")
+	tagLines := 0
+	for _, l := range lines {
+		if strings.Contains(l, "[") {
+			tagLines++
+		}
+		if Width(l) > 80-RightMargin {
+			t.Errorf("line is %d cells, past the margin: %q", Width(l), l)
+		}
+	}
+	if tagLines < 2 {
+		t.Errorf("six picked tags at 80 columns should take two lines:\n%s", f.View())
+	}
+}

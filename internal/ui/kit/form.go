@@ -595,7 +595,29 @@ func (f Form) row(i int) []string {
 				parts = append(parts, Faint(text))
 			}
 		}
-		return []string{head + strings.Join(parts, "  ")}
+		// The tags wrap within the value column rather than run into the margin.
+		indent := strings.Repeat(" ", 2+formLabelWidth+2)
+		out, line := []string{}, ""
+		for _, p := range parts {
+			switch {
+			case line == "":
+				line = p
+			case Width(line)+2+Width(p) <= vw:
+				line += "  " + p
+			default:
+				out = append(out, line)
+				line = p
+			}
+		}
+		out = append(out, line)
+		for i := range out {
+			if i == 0 {
+				out[i] = head + out[i]
+			} else {
+				out[i] = indent + out[i]
+			}
+		}
+		return out
 	case kindArea:
 		rows := strings.Split(fd.area.View(), "\n")
 		indent := strings.Repeat(" ", 2+formLabelWidth+2)

@@ -104,7 +104,13 @@ func (m Model) header() []string {
 			left += tabInactiveStyle.Render(tabLabels[s])
 		}
 	}
-	if sum := m.top().summary(); sum != "" && lipgloss.Width(sum) <= summaryRoom(w) {
+	// A layer with nothing to say keeps the tab's summary ("8 keys" over a
+	// key's details).
+	sum := m.top().summary()
+	if sum == "" {
+		sum = m.tabScreen(m.active).summary()
+	}
+	if sum != "" && lipgloss.Width(sum) <= summaryRoom(w) {
 		gap := w - lipgloss.Width(left) - lipgloss.Width(sum) - 1
 		left += strings.Repeat(" ", gap) + titleRightStyle.Render(sum)
 	}
