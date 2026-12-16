@@ -26,7 +26,10 @@ type Snapshot struct {
 	// a directory in its place); nil when there is none or it was read. A
 	// screen must not offer to create a config while it is set.
 	ConfigErr error
-	Report    audit.AuditReport
+	// ConfigStats holds the file checks validating Config made during Load,
+	// so a screen can validate it again without touching the disk.
+	ConfigStats *StatCache
+	Report      audit.AuditReport
 
 	KnownHosts []knownhosts.Entry
 	// KnownHostsErr is why known_hosts could not be read; the rest of the
@@ -53,6 +56,10 @@ func Load(sshDir, vaultDir string) (Snapshot, error) {
 		cfgErr = nil
 	}
 	s := Snapshot{SSHDir: sshDir, Keys: ks, Config: cfg, ConfigErr: cfgErr, Report: audit.Run(ks, cfg, sshDir)}
+	if cfg != nil {
+		s.ConfigStats = &StatCache{}
+		ValidateConfig(cfg, s.ConfigStats)
+	}
 	s.KnownHosts, s.KnownHostsErr = LoadKnownHosts(sshDir)
 	if vaultDir != "" {
 		s.Backups = ListBackups(vaultDir)

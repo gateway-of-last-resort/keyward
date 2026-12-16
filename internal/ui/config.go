@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -64,6 +65,12 @@ const (
 )
 
 func newConfigModel(cfg *config.Config, sshDir, historyDir string) configModel {
+	return newConfigModelWith(cfg, sshDir, historyDir, nil)
+}
+
+// newConfigModelWith starts from stats, the file checks a reload already made
+// for cfg, so validating it here does not touch the disk; nil starts empty.
+func newConfigModelWith(cfg *config.Config, sshDir, historyDir string, stats *app.StatCache) configModel {
 	in := textinput.New()
 	in.Prompt = ""
 	m := configModel{
@@ -74,7 +81,7 @@ func newConfigModel(cfg *config.Config, sshDir, historyDir string) configModel {
 		params:     kit.NewList(0),
 		filter:     kit.NewFilter("host, HostName or User"),
 		input:      in,
-		stats:      &app.StatCache{},
+		stats:      cmp.Or(stats, &app.StatCache{}),
 	}
 	return m.validated().layout()
 }
@@ -147,7 +154,7 @@ func (m configModel) dispatch(msg tea.Msg) (configModel, tea.Cmd) {
 		case msg.err != nil:
 			return m, showStatus(statusError, "cannot create the config: "+msg.err.Error())
 		}
-		m = m.withConfig(msg.cfg)
+		m = m.withConfig(msg.cfg, nil)
 		cfg := msg.cfg
 		return m, tea.Batch(func() tea.Msg { return configCreatedMsg{cfg: cfg} },
 			showStatus(statusSuccess, "created "+kit.DisplayPath(cfg.Path)))
@@ -501,13 +508,13 @@ func paramTokens(b config.Block) []config.Token {
 
 // withConfig swaps in a freshly loaded config. The selection stays on the
 // same block, found by its pattern, even when blocks were added above it.
-func (m configModel) withConfig(cfg *config.Config) configModel {
+func (m configModel) withConfig(cfg *config.Config, stats *app.StatCache) configModel {
 	id, had := blockID{}, m.cfg != nil && m.block < len(m.cfg.Blocks)
 	if had {
 		id = idOf(m.cfg, m.block)
 	}
 	m.cfg = cfg
-	m.stats = &app.StatCache{}
+	m.stats = cmp.Or(stats, &app.StatCache{})
 	m.edit, m.adding = editNone, false
 	switch i := findBlock(cfg, id); {
 	case cfg == nil || len(cfg.Blocks) == 0:
@@ -659,11 +666,11 @@ func (m configModel) refresh(d *appData) screen {
 	m.clip, m.cfgErr = d.clip, d.cfgErr
 	switch {
 	case d.sshDir != m.sshDir:
-		n := newConfigModel(d.cfg, d.sshDir, d.historyDir)
+		n := newConfigModelWith(d.cfg, d.sshDir, d.historyDir, d.cfgStats)
 		n.width, n.height, n.clip, n.cfgErr = m.width, m.height, d.clip, d.cfgErr
 		return n.layout()
 	case d.cfg != m.cfg:
-		return m.withConfig(d.cfg)
+		return m.withConfig(d.cfg, d.cfgStats)
 	}
 	return m
 }

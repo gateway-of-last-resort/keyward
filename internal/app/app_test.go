@@ -481,3 +481,16 @@ func TestLoad_UnreadableConfigIsAnError(t *testing.T) {
 		}
 	})
 }
+
+// Load validates the config once and hands over the file checks, so the
+// screen can validate it again without touching the disk.
+func TestLoad_CarriesConfigStats(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "config"), []byte("Host a\n    IdentityFile ~/.ssh/none\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Load(dir, "")
+	if err != nil || s.Config == nil || s.ConfigStats == nil || len(s.ConfigStats.m) == 0 {
+		t.Fatalf("Load: err %v, ConfigStats %+v", err, s.ConfigStats)
+	}
+}
