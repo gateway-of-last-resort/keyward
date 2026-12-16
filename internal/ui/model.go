@@ -561,7 +561,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case keyImportedMsg:
 		m.keys = withKey(m.keys, msg.key)
 		m = m.refreshAll()
-		m, cmd := m.setStatus(statusSuccess, "imported "+msg.key.PrivateKeyPath)
+		m, cmd := m.setStatus(statusSuccess, "imported "+kit.DisplayPath(msg.key.PrivateKeyPath))
 		return m, tea.Batch(cmd, m.trackNewKey(msg.key), m.reloadKeys())
 
 	case keyRotatedMsg:
@@ -696,11 +696,11 @@ func (m Model) keyGenerated(msg keyGeneratedMsg) (Model, tea.Cmd) {
 	// instead of listing it for now.
 	if filepath.Clean(filepath.Dir(msg.key.PrivateKeyPath)) != filepath.Clean(m.sshDir) {
 		return m.setStatus(statusNotice, fmt.Sprintf(
-			"key saved to %s (outside the SSH dir, so not shown in the list)", msg.key.PrivateKeyPath))
+			"key saved to %s (outside the SSH dir, so not shown in the list)", kit.DisplayPath(msg.key.PrivateKeyPath)))
 	}
 	m.keys = withKey(m.keys, msg.key)
 	m = m.refreshAll()
-	m, cmd := m.setStatus(statusSuccess, "generated "+msg.key.PrivateKeyPath)
+	m, cmd := m.setStatus(statusSuccess, "generated "+kit.DisplayPath(msg.key.PrivateKeyPath))
 	return m, tea.Batch(cmd, m.trackNewKey(msg.key), m.reloadKeys())
 }
 
@@ -773,7 +773,7 @@ func (m Model) keysReloaded(msg keysReloadedMsg) (Model, tea.Cmd) {
 	if msg.err != nil {
 		// Keep the current keys, config and report rather than wiping the list;
 		// the bad dir is not persisted.
-		return m.setStatus(statusError, fmt.Sprintf("cannot use %s: %v", msg.sshDir, msg.err))
+		return m.setStatus(statusError, fmt.Sprintf("cannot use %s: %v", kit.DisplayPath(msg.sshDir), msg.err))
 	}
 	sameDir := msg.sshDir == m.sshDir
 	if !sameDir {
