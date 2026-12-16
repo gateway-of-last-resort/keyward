@@ -207,7 +207,7 @@ func TestStatus_ErrorStaysUntilTabChange(t *testing.T) {
 
 // The message area sits above the hints with a blank row before it, takes its
 // height from the body (the frame keeps its size), and wraps a long message to
-// at most maxStatusLines with an ellipsis.
+// at most maxStatusLines, cutting the middle so the end still shows.
 func TestStatus_MessageAreaLayout(t *testing.T) {
 	m := Model{active: ScreenKeys, keys: keyFixture(), width: 80, height: 30}
 	m.keyList = newKeyListModel(m.keys, nil, "")
@@ -221,8 +221,9 @@ func TestStatus_MessageAreaLayout(t *testing.T) {
 		t.Fatalf("frame height changed from %d to %d with a message", before, got)
 	}
 	lines := m.messageLines()
-	if len(lines) != maxStatusLines || !strings.HasSuffix(lines[len(lines)-1], "…") {
-		t.Fatalf("long message not capped at %d lines with an ellipsis: %q", maxStatusLines, lines)
+	if len(lines) != maxStatusLines || !strings.Contains(strings.Join(lines, ""), "…") ||
+		!strings.HasSuffix(stripANSI(lines[len(lines)-1]), "failure text") {
+		t.Fatalf("long message not capped at %d lines, cut in the middle with its end kept: %q", maxStatusLines, lines)
 	}
 	if got, want := m.keyList.height, bodyBefore-maxStatusLines-1; got != want {
 		t.Errorf("body height with a %d-line message = %d, want %d", maxStatusLines, got, want)
@@ -446,5 +447,68 @@ func TestReload_CarriesTheConfigReadError(t *testing.T) {
 	m = settle(t, m, m.reloadKeys())
 	if d := m.data(); d.cfg != nil || d.cfgErr == nil {
 		t.Fatalf("after a reload with a directory in place of the config: cfg %v, cfgErr %v", d.cfg, d.cfgErr)
+	}
+}
+
+func TestQuestion_OverBusyAndTooSmall(t *testing.T) {
+	update := func(m Model, msg tea.Msg) (Model, tea.Cmd) {
+		next, cmd := m.Update(msg)
+		return next.(Model), cmd
+	}
+	quits := func(cmd tea.Cmd) bool {
+		_, ok := runCmd(cmd).(tea.QuitMsg)
+		return cmd != nil && ok
+	}
+	busy := func(m Model) Model {
+		m, _ = update(m, busyMsg{label: "restoring", token: 1})
+		return m
+	}
+	small := func(m Model) Model {
+		m, _ = update(m, tea.WindowSizeMsg{Width: 60, Height: 20})
+		return m
+	}
+
+	t.Run("q on the too-small screen asks about unsaved config, visibly", func(t *testing.T) {
+		m := fullModel(t)
+		m.cfg.Modified = true
+		m, cmd := update(small(m), k("q"))
+		if quits(cmd) || !strings.Contains(m.View(), "unsaved changes") {
+			t.Fatalf("the question must show on the too-small screen:\n%s", m.View())
+		}
+		if _, cmd = update(m, k("y")); !quits(cmd) {
+			t.Fatal("y answers it there")
+		}
+	})
+	t.Run("q on the too-small screen does nothing during an operation", func(t *testing.T) {
+		m := small(busy(fullModel(t)))
+		if _, cmd := update(m, k("q")); quits(cmd) {
+			t.Fatal("only ctrl+c works while an operation runs")
+		}
+	})
+	t.Run("ctrl+c during an operation shows its question", func(t *testing.T) {
+		m := busy(fullModel(t))
+		m.cfg.Modified = true
+		m, cmd := update(m, k("ctrl+c"))
+		if quits(cmd) || !strings.Contains(m.View(), "unsaved changes") {
+			t.Fatalf("the quit question must replace the spinner:\n%s", m.View())
+		}
+		if _, cmd = update(m, k("y")); !quits(cmd) {
+			t.Fatal("y quits even while the operation runs")
+		}
+	})
+}
+
+// A question too long for the message area loses its middle, not the end
+// that says what is at stake.
+func TestQuestion_KeepsItsEnd(t *testing.T) {
+	m := fullModel(t)
+	m, _ = func() (Model, tea.Cmd) {
+		next, cmd := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+		return next.(Model), cmd
+	}()
+	long := strings.Repeat("very_long_directory_name/", 12)
+	m = applyUI(m, askConfirm("delete id_ed25519 from ~/"+long+"? This cannot be undone", "delete", nil))
+	if v := stripANSI(m.View()); !strings.Contains(v, "cannot be undone") || !strings.Contains(v, "delete id_ed25519") {
+		t.Fatalf("the question's start and end must both show:\n%s", v)
 	}
 }

@@ -94,7 +94,7 @@ func (m Model) prompt() string {
 // is nothing to show.
 func (m Model) messageLines() []string {
 	var lines []string
-	if m.busy != "" {
+	if m.busy != "" && m.confirm == nil {
 		// The style is taken now, not when the spinner was made, so it follows
 		// a theme switched since.
 		sp := m.spinner
@@ -136,7 +136,14 @@ func (m Model) statusLines() []string {
 	prefix := " " + statusPrefix[level]
 	indent := lipgloss.Width(prefix)
 	w := max(m.innerWidth(), indent+10)
-	wrapped := strings.Split(lipgloss.NewStyle().Width(w-indent).Render(text), "\n")
+	wrap := func(t string) []string { return strings.Split(lipgloss.NewStyle().Width(w-indent).Render(t), "\n") }
+	wrapped := wrap(text)
+	// Too long for the area: cut the middle, where the long path or name sits,
+	// so the question's end ("This cannot be undone", "?") and an error's
+	// cause stay readable.
+	for total, cut := kit.Width(text), 8; len(wrapped) > maxStatusLines && cut < total; cut += 8 {
+		wrapped = wrap(kit.FitMiddle(text, total-cut))
+	}
 	for i := range wrapped {
 		if i == 0 {
 			wrapped[i] = prefix + wrapped[i]

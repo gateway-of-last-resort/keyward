@@ -602,14 +602,9 @@ func (m Model) key(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m.quit()
 	}
+	// A question comes first: ctrl+c can open one over a running operation,
+	// and one stays open when the window shrinks below the minimum.
 	switch {
-	case m.tooSmall():
-		if kit.KeyQuit.Is(msg) {
-			return m.quit()
-		}
-		return m, nil
-	case m.busy != "":
-		return m, nil
 	case m.confirm != nil:
 		switch {
 		case kit.KeyYes.Is(msg):
@@ -620,6 +615,13 @@ func (m Model) key(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			cmd := m.confirm.onNo
 			m.confirm, m.quitAsked = nil, false
 			return m.propagateSize(), cmd
+		}
+		return m, nil
+	case m.busy != "":
+		return m, nil
+	case m.tooSmall():
+		if kit.KeyQuit.Is(msg) {
+			return m.quit()
 		}
 		return m, nil
 	case m.helpOpen:

@@ -77,6 +77,12 @@ func (m Model) tooSmallView() string {
 		"make the window larger or press q to quit",
 		"",
 	}
+	// A question asked before the window shrank, or by q here, is answered
+	// here too.
+	if m.confirm != nil {
+		text = []string{"", kit.StripControl(m.confirm.question),
+			"y " + m.confirm.yes + " · n " + cmp.Or(m.confirm.no, "cancel"), ""}
+	}
 	var lines []string
 	for _, t := range text {
 		for _, l := range kit.Wrap(t, max(w-4, 1)) {
