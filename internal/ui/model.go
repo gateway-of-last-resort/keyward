@@ -524,6 +524,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.refreshAll(), nil
 
 	case agentAddedMsg:
+		m = m.popIf(m.active, func(s screen) bool { _, ok := s.(agentForm); return ok })
 		m, cmd := m.setStatus(statusSuccess, "added to ssh-agent")
 		return m, tea.Batch(cmd, refreshAgentCmd())
 

@@ -2,7 +2,6 @@ package ui
 
 import (
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -84,18 +83,6 @@ func newKeyDetailModel(k keys.Key, results []audit.AuditResult, store *storage.S
 	return keyDetailModel{key: k, findings: findings, meta: meta, noteInput: ta, inAgent: inAgent}
 }
 
-// deleteQuestion asks before the key's files are removed.
-func (m keyDetailModel) deleteQuestion() string {
-	// Name the unrecognised file: nothing else on this screen shows it, so the
-	// user would not know it is about to be removed.
-	what := "delete key files?"
-	if m.key.UnparsedPrivatePath != "" {
-		what = "delete key files, including the unrecognized " +
-			kit.StripControl(filepath.Base(m.key.UnparsedPrivatePath)) + "?"
-	}
-	return what
-}
-
 // canRotate reports whether rotation can run for this key (see app.CanRotate).
 func (m keyDetailModel) canRotate() bool { return app.CanRotate(m.key) }
 
@@ -138,7 +125,7 @@ func (m keyDetailModel) update(msg tea.Msg) (keyDetailModel, tea.Cmd) {
 			}
 			m = m.enterRotateForm()
 		case "d":
-			return m, askConfirm(m.deleteQuestion(), "delete", deleteKeyCmd(m.key))
+			return m, askDeleteKey(m.key)
 		case "esc":
 			return m, popLayer()
 		case "up", "k":
@@ -393,15 +380,6 @@ func rotateKeyCmd(k keys.Key, oldTags []string, oldNote, comment, passphrase str
 			oldNote:        oldNote,
 			newKey:         r.New,
 		}
-	}
-}
-
-func deleteKeyCmd(k keys.Key) tea.Cmd {
-	return func() tea.Msg {
-		if err := app.DeleteKey(k); err != nil {
-			return errMsg{err}
-		}
-		return keyDeletedMsg{path: k.IdentityPath()}
 	}
 }
 
