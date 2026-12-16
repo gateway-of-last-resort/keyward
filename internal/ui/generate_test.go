@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -51,208 +52,147 @@ func TestGenerate_KeyOutsideSSHDirNotListed(t *testing.T) {
 	}
 }
 
-// genType navigates to a text field by index (1..inCount) and types a value.
-func genType(m generateModel, field int, val string) generateModel {
-	for m.focused < field {
-		m = m.moveFocus(1)
-	}
-	for m.focused > field {
-		m = m.moveFocus(-1)
-	}
-	m, _ = m.update(k(val))
-	return m
-}
-
-func TestGenerate_FilenameRequired(t *testing.T) { // §7.5
-	m := newGenerateModel(t.TempDir())
-	got, _ := m.submit()
-	if got.formErr == nil || !strings.Contains(got.formErr.Error(), "filename is required") {
-		t.Fatalf("expected filename error; got %v", got.formErr)
-	}
-}
-
-func TestGenerate_PassphraseMismatch(t *testing.T) { // §7.6
-	m := newGenerateModel(t.TempDir())
-	m = genType(m, inFilename+1, "id_x")
-	m = genType(m, inPass+1, "aaa")
-	m = genType(m, inPassConf+1, "bbb")
-	got, _ := m.submit()
-	if got.formErr == nil || !strings.Contains(got.formErr.Error(), "do not match") {
-		t.Fatalf("expected passphrase mismatch; got %v", got.formErr)
-	}
-}
-
-func TestGenerate_EmptyPassphraseRequiresToggle(t *testing.T) { // §7.7
-	m := newGenerateModel(t.TempDir())
-	m = genType(m, inFilename+1, "id_x")
-	got, _ := m.submit()
-	if got.formErr == nil || !strings.Contains(got.formErr.Error(), "Allow empty passphrase") {
-		t.Fatalf("expected allow-empty hint; got %v", got.formErr)
-	}
-}
-
-func TestGenerate_RSALabelChanges(t *testing.T) { // §7.2
-	m := newGenerateModel(t.TempDir())
-	if strings.Contains(m.view(), "Bit size") {
-		t.Fatal("Ed25519 has no bit size to choose")
-	}
-	m = m.toggleCurrent("right") // focused 0 = algo -> rsa
-	if !strings.Contains(m.view(), "Bit size") {
-		t.Fatal("RSA view should offer a bit size field")
-	}
-}
-
-// generateResult drives the async generation: it runs the batch that submit()
-// returns and extracts the generateResultMsg produced by the generation cmd.
-func generateResult(t *testing.T, cmd tea.Cmd) generateResultMsg {
+// keysFormResult runs the operation a form started through runBusy and returns
+// what it produced.
+func keysFormResult(t *testing.T, cmd tea.Cmd) tea.Msg {
 	t.Helper()
 	if cmd == nil {
-		t.Fatal("submit returned a nil command")
+		t.Fatal("the form started nothing")
 	}
-	msg := cmd()
-	if r, ok := msg.(generateResultMsg); ok {
-		return r
+	steps, ok := sequence(cmd())
+	if !ok || len(steps) != 2 {
+		t.Fatal("the form did not start a busy operation")
 	}
-	batch, ok := msg.(tea.BatchMsg)
+	done, ok := steps[1]().(busyDoneMsg)
 	if !ok {
-		t.Fatalf("expected batch or generateResultMsg, got %T", msg)
+		t.Fatal("the operation did not end with busyDoneMsg")
 	}
-	for _, c := range batch {
-		if c == nil {
-			continue
-		}
-		if r, ok := c().(generateResultMsg); ok {
-			return r
-		}
-	}
-	t.Fatal("no generateResultMsg in batch")
-	return generateResultMsg{}
+	return done.result
 }
 
-func TestGenerate_Ed25519Creates(t *testing.T) { // §7.8
-	dir := t.TempDir()
-	m := newGenerateModel(dir)
-	m = genType(m, inFilename+1, "id_test1")
-	// move to allow-empty toggle (last field) and enable it
-	for m.focused != fieldCount-1 {
-		m = m.moveFocus(1)
+// genRun submits the form, runs the generation and hands the result back.
+func genRun(t *testing.T, m generateModel) (generateModel, tea.Cmd) {
+	t.Helper()
+	m, cmd := m.submit()
+	next, cmd := m.handle(keysFormResult(t, cmd))
+	return next.(generateModel), cmd
+}
+
+// The whole flow through the root: the form closes and the list has the key.
+func TestGenerate_ThroughTheRoot(t *testing.T) {
+	m := fullModel(t)
+	m.keys = nil
+	m = m.refreshAll()
+
+	m, _ = sendRoot(t, m, "a")
+	// Algorithm, then name, directory, comment, both passphrases, the toggle.
+	for _, key := range strings.Fields("down down down down down down space down") {
+		m, _ = sendRoot(t, m, key)
 	}
-	m = m.toggleCurrent(" ")
-	if !m.allowEmpty {
-		t.Fatal("allow-empty toggle did not enable")
+	m = press(t, m, "enter")
+
+	topIs[keyListModel](t, m)
+	if len(m.keyList.items) != 1 || keysSelected(m.keyList) != "id_ed25519" {
+		t.Fatalf("list after generating: %d keys, status %q", len(m.keyList.items), m.status.text)
 	}
+}
+
+func TestGenerate_FileNameRequired(t *testing.T) {
+	m := genSet(t, newGenerateModel(t.TempDir()), genName, "")
 	got, cmd := m.submit()
-	if got.formErr != nil {
-		t.Fatalf("generate failed: %v", got.formErr)
+	if cmd != nil || got.form.Error(genName) != "enter a file name" {
+		t.Fatalf("error = %q", got.form.Error(genName))
 	}
-	if !got.submitting {
-		t.Fatal("submit should mark the model as submitting")
+}
+
+func TestGenerate_PassphraseMismatch(t *testing.T) {
+	m := genSet(t, newGenerateModel(t.TempDir()), genPass, "aaa")
+	m = genSet(t, m, genConfirm, "bbb")
+	got, cmd := m.submit()
+	if cmd != nil || !strings.Contains(got.form.Error(genConfirm), "do not match") {
+		t.Fatalf("error = %q", got.form.Error(genConfirm))
 	}
-	// Feed the async result back into the model; success emits keyGeneratedMsg.
-	got, cmd = got.update(generateResult(t, cmd))
-	if got.submitting {
-		t.Fatal("submitting should be cleared after the result arrives")
+}
+
+func TestGenerate_EmptyPassphraseRequiresToggle(t *testing.T) {
+	got, cmd := newGenerateModel(t.TempDir()).submit()
+	if cmd != nil || !strings.Contains(got.form.Error(genPass), "allow an empty one") {
+		t.Fatalf("error = %q", got.form.Error(genPass))
 	}
-	var msg keyGeneratedMsg
-	var closed bool
-	for _, c := range runCmd(cmd).(tea.BatchMsg) {
-		switch v := runCmd(c).(type) {
-		case keyGeneratedMsg:
-			msg = v
-		case popMsg:
-			closed = true
-		}
+}
+
+func TestGenerate_Ed25519Creates(t *testing.T) {
+	dir := t.TempDir()
+	m := genChoose(t, newGenerateModel(dir), genEmpty, "space")
+	_, cmd := genRun(t, m)
+
+	steps, ok := sequence(runCmd(cmd))
+	if !ok || len(steps) != 2 {
+		t.Fatal("a generated key should close the form, then report the key")
 	}
-	if !closed || msg.key.PrivateKeyPath == "" {
-		t.Fatalf("a generated key closes the form and reports the key; closed=%v key=%+v", closed, msg.key)
+	if _, ok := steps[0]().(popMsg); !ok {
+		t.Error("the form did not close")
+	}
+	msg, ok := steps[1]().(keyGeneratedMsg)
+	if !ok || msg.key.PrivateKeyPath != filepath.Join(dir, "id_ed25519") {
+		t.Fatalf("reported %+v", msg.key)
 	}
 	if msg.key.Algorithm != string(keys.AlgorithmEd25519) {
-		t.Fatalf("algorithm = %q", msg.key.Algorithm)
-	}
-	if _, err := keys.Parse(dir); err != nil {
-		t.Fatalf("generated key not parseable: %v", err)
+		t.Errorf("algorithm = %q", msg.key.Algorithm)
 	}
 }
 
-// §7.9: RSA takes its bit size and its comment from separate fields, so a key
-// can have both.
+// RSA takes its bit size and its comment from separate fields, so a key can
+// have both.
 func TestGenerate_RSABitSizeAndComment(t *testing.T) {
-	dir := t.TempDir()
-	m := newGenerateModel(dir)
-	m = m.toggleCurrent("right") // -> rsa
-	m = genType(m, inFilename+1, "id_rsa4096")
-	m = genType(m, inComment+1, "me@host")
-	m = genType(m, inBits+1, "4096")
-	m = genType(m, inPass+1, "secret")
-	m = genType(m, inPassConf+1, "secret")
-	got, cmd := m.submit()
-	if got.formErr != nil {
-		t.Fatalf("generate failed: %v", got.formErr)
-	}
-	res := generateResult(t, cmd)
-	if res.err != nil {
+	m := genChoose(t, newGenerateModel(t.TempDir()), genAlgo, "right")
+	m = genSet(t, m, genComment, "me@host")
+	m = genSet(t, m, genBits, "3072")
+	m = genSet(t, m, genPass, "secret")
+	m = genSet(t, m, genConfirm, "secret")
+	_, cmd := m.submit()
+	res, ok := keysFormResult(t, cmd).(generateResultMsg)
+	if !ok || res.err != nil {
 		t.Fatalf("generate failed: %v", res.err)
 	}
-	if res.key.BitSize != 4096 {
-		t.Fatalf("bit size = %d, want 4096", res.key.BitSize)
-	}
-	if res.key.Comment != "me@host" {
-		t.Fatalf("comment = %q, want me@host", res.key.Comment)
+	if res.key.BitSize != 3072 || res.key.Comment != "me@host" {
+		t.Fatalf("bit size = %d, comment = %q", res.key.BitSize, res.key.Comment)
 	}
 }
 
-func TestGenerate_RSABitSizeOutOfRange(t *testing.T) { // §7.10
+func TestGenerate_RSABitSizeOutOfRange(t *testing.T) {
 	for _, tt := range []struct{ bits, want string }{
 		{"1024", "at least 2048"},
 		{"100000", "at most 16384"},
 	} {
-		m := newGenerateModel(t.TempDir())
-		m = m.toggleCurrent("right") // -> rsa
-		m = genType(m, inFilename+1, "id_rsa_x")
-		m = genType(m, inBits+1, tt.bits)
-		m = genType(m, inPass+1, "secret")
-		m = genType(m, inPassConf+1, "secret")
+		m := genChoose(t, newGenerateModel(t.TempDir()), genAlgo, "right")
+		m = genSet(t, m, genBits, tt.bits)
 		got, cmd := m.submit()
 		if cmd != nil {
 			t.Fatalf("%s bits must be refused before generation starts", tt.bits)
 		}
-		if got.formErr == nil || !strings.Contains(got.formErr.Error(), tt.want) {
-			t.Errorf("%s bits: got %v, want %q", tt.bits, got.formErr, tt.want)
+		if !strings.Contains(got.form.Error(genBits), tt.want) {
+			t.Errorf("%s bits: error = %q, want %q", tt.bits, got.form.Error(genBits), tt.want)
 		}
 	}
 }
 
-func TestGenerate_DuplicateFilename(t *testing.T) { // §7.11
+// A failure the app blames on a field shows under it, and the form stays open.
+func TestGenerate_FailuresShowUnderTheirField(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := keys.GenerateKeys(dir, keys.GenerateOptions{
 		Algorithm: keys.AlgorithmEd25519, Filename: "id_dup", AllowEmptyPassphrase: true,
 	}); err != nil {
 		t.Fatalf("setup key: %v", err)
 	}
-	m := newGenerateModel(dir)
-	m = genType(m, inFilename+1, "id_dup")
-	for m.focused != fieldCount-1 {
-		m = m.moveFocus(1)
-	}
-	m = m.toggleCurrent(" ") // allow empty
-	got, cmd := m.submit()
-	got, _ = got.update(generateResult(t, cmd))
-	if got.formErr == nil || !strings.Contains(got.formErr.Error(), "already exists") {
-		t.Fatalf("expected already-exists error; got %v", got.formErr)
-	}
-}
+	m := genChoose(t, newGenerateModel(dir), genEmpty, "space")
 
-func TestGenerate_AlgoToggle(t *testing.T) { // §7.1
-	m := newGenerateModel(t.TempDir())
-	if m.algoIdx != 0 {
-		t.Fatalf("initial algo = %d", m.algoIdx)
+	got, cmd := genRun(t, genSet(t, m, genName, "id_dup"))
+	if cmd != nil || !strings.Contains(got.form.Error(genName), "already exists") {
+		t.Errorf("duplicate name: error = %q", got.form.Error(genName))
 	}
-	m = m.toggleCurrent("right")
-	if algorithms[m.algoIdx] != keys.AlgorithmRSA {
-		t.Fatalf("after right, algo = %v", algorithms[m.algoIdx])
-	}
-	m = m.toggleCurrent("left")
-	if algorithms[m.algoIdx] != keys.AlgorithmEd25519 {
-		t.Fatalf("after left, algo = %v", algorithms[m.algoIdx])
+	got, cmd = genRun(t, genSet(t, m, genDir, filepath.Join(dir, "nope")))
+	if cmd != nil || !strings.Contains(got.form.Error(genDir), "no such directory") {
+		t.Errorf("missing directory: error = %q", got.form.Error(genDir))
 	}
 }

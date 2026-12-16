@@ -58,11 +58,8 @@ var (
 	statusStyle      map[statusLevel]lipgloss.Style
 
 	// forms
-	formLabelStyle   lipgloss.Style
-	toggleOnStyle    lipgloss.Style
-	toggleOffStyle   lipgloss.Style
-	focusedHighlight lipgloss.Style
-	spinnerStyle     lipgloss.Style
+	formLabelStyle lipgloss.Style
+	spinnerStyle   lipgloss.Style
 
 	// key details
 	detailLabelStyle     lipgloss.Style
@@ -126,9 +123,6 @@ func buildStyles() {
 	}
 
 	formLabelStyle = plain().Foreground(th.Label).Bold(true).Width(20)
-	toggleOnStyle = plain().Foreground(th.Success).Bold(true)
-	toggleOffStyle = plain().Foreground(th.Faint)
-	focusedHighlight = plain().Background(th.SelBg).Foreground(th.Accent).Bold(true).Padding(0, 1)
 	spinnerStyle = plain().Foreground(th.Accent)
 
 	detailLabelStyle = plain().Foreground(th.Label).Bold(true).Width(18)
