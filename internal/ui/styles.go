@@ -62,14 +62,7 @@ var (
 	spinnerStyle   lipgloss.Style
 
 	// key details
-	detailLabelStyle     lipgloss.Style
-	detailValueStyle     lipgloss.Style
-	tagSelectedStyle     lipgloss.Style
-	tagCursorStyle       lipgloss.Style
-	tagActiveCursorStyle lipgloss.Style
-	editSectionStyle     lipgloss.Style
-	notePromptStyle      lipgloss.Style
-	notePromptDimStyle   lipgloss.Style
+	detailValueStyle lipgloss.Style
 
 	// config editor
 	// nameStyle is the bright default for host names and parameter values.
@@ -125,14 +118,7 @@ func buildStyles() {
 	formLabelStyle = plain().Foreground(th.Label).Bold(true).Width(20)
 	spinnerStyle = plain().Foreground(th.Accent)
 
-	detailLabelStyle = plain().Foreground(th.Label).Bold(true).Width(18)
 	detailValueStyle = plain().Foreground(th.Text)
-	tagSelectedStyle = plain().Foreground(th.Accent).Bold(true)
-	tagCursorStyle = plain().Background(th.SelBg).Foreground(th.Text).Bold(true).Padding(0, 1)
-	tagActiveCursorStyle = plain().Background(th.SelBg).Foreground(th.Accent).Bold(true).Padding(0, 1)
-	editSectionStyle = plain().Foreground(th.Label).Bold(true)
-	notePromptStyle = plain().Foreground(th.Accent)
-	notePromptDimStyle = plain().Foreground(th.Faint)
 
 	nameStyle = plain().Foreground(th.Text)
 	editingParamStyle = plain().Foreground(th.Accent)

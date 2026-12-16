@@ -264,13 +264,13 @@ func TestDetail_ScrollsWhenTallerThanTheScreen(t *testing.T) {
 	m, _ = next.(Model).navigate(navigateMsg{to: ScreenKeys})
 	m, _ = sendRoot(t, m, "down")
 	m, _ = sendRoot(t, m, "enter")
-	if v := m.View(); !strings.Contains(v, "Algorithm") || strings.Contains(v, "fix:") {
+	if v := m.View(); !strings.Contains(v, "Algorithm") || strings.Contains(v, "fix  ") {
 		t.Fatalf("detail should open at the top:\n%s", v)
 	}
 	for range 40 {
 		m, _ = sendRoot(t, m, "down")
 	}
-	if v := m.View(); !strings.Contains(v, "fix:") || strings.Contains(v, "Algorithm") {
+	if v := m.View(); !strings.Contains(v, "fix  ") || strings.Contains(v, "Algorithm") {
 		t.Fatalf("down should reach the findings:\n%s", v)
 	}
 	for range 40 {
@@ -291,7 +291,7 @@ func TestHints_KeepScreenKeysAt80(t *testing.T) {
 		want []string
 	}{
 		{"keys", ScreenKeys, nil, []string{"enter open", "/ filter", "a new key", "i import", "? keys"}},
-		{"detail", ScreenKeys, []string{"down", "enter"}, []string{"c copy pubkey", "d delete", "esc back", "? keys"}},
+		{"detail", ScreenKeys, []string{"down", "enter"}, []string{"e edit", "d delete", "esc back", "? keys"}},
 		{"config hosts", ScreenConfig, nil, []string{"/ filter", "s save", "? keys"}},
 		{"config params", ScreenConfig, []string{"enter"}, []string{"a add", "e edit", "t toggle", "s save", "? keys"}},
 		{"known hosts", ScreenKnownHosts, nil, []string{"? keys"}},

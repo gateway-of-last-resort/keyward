@@ -508,7 +508,7 @@ func TestKeys_KeysWithoutUsablePrivateKeyAreNamed(t *testing.T) {
 			// contain the filename, so a whole-output match would pass even when the
 			// heading is empty.
 			heading := strings.SplitN(out, "\n", 2)[0]
-			if !strings.Contains(heading, tt.wantName) {
+			if !strings.Contains(heading, " "+filepath.Base(tt.wantName)+" ") {
 				t.Errorf("detail heading must name the key; got %q", heading)
 			}
 			if strings.Contains(out, "0001-01-01") {
