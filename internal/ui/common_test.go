@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/gateway-of-last-resort/keyward/internal/app"
+	"github.com/gateway-of-last-resort/keyward/internal/config"
 	"github.com/gateway-of-last-resort/keyward/internal/keys"
 	"github.com/gateway-of-last-resort/keyward/internal/ui/kit"
 )
@@ -149,6 +150,24 @@ func TestErrorLines_KeepTheCause(t *testing.T) {
 	for _, l := range lines {
 		if kit.Width(l) > 70 {
 			t.Errorf("line %q is %d cells", l, kit.Width(l))
+		}
+	}
+}
+
+func TestHostsField(t *testing.T) {
+	k := keys.Key{PrivateKeyPath: "/h/.ssh/id_x", PublicKeyPath: "/h/.ssh/id_x.pub"}
+	cfg := config.ParseBytes("/h/.ssh/config", []byte("Host a\n    IdentityFile /h/.ssh/id_x\n"))
+	for _, tc := range []struct {
+		name string
+		d    appData
+		want string
+	}{
+		{"used", appData{cfg: &cfg}, "a"},
+		{"no config", appData{}, "none"},
+		{"unreadable config", appData{cfgErr: errors.New("permission denied")}, "-"},
+	} {
+		if got := hostsField(&tc.d, k); got != tc.want {
+			t.Errorf("%s: hostsField = %q, want %q", tc.name, got, tc.want)
 		}
 	}
 }

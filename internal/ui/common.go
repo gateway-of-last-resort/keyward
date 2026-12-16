@@ -40,6 +40,16 @@ func errorLines(err error, width, n int) []string {
 	return lines
 }
 
+// hostsField is a key's Hosts row, alike in the key list's panel and in the
+// details: the hosts that use it, "none", or "-" when the config exists but
+// cannot be read, so which hosts use the key is unknown.
+func hostsField(d *appData, k keys.Key) string {
+	if d.cfgErr != nil {
+		return kit.Dash("")
+	}
+	return kit.None(kit.StripControl(strings.Join(keyHosts(d.cfg, k), ", ")))
+}
+
 // keyHosts names the config blocks whose IdentityFile points at k, private or
 // public file. The Global block applies to every host.
 func keyHosts(cfg *config.Config, k keys.Key) []string {
