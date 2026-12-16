@@ -22,21 +22,19 @@ type Agent struct {
 	Loaded map[string]bool
 }
 
-// errAgentWindows stands for the ssh-agent support Windows does not have yet:
-// OpenSSH for Windows serves its agent on a named pipe, not a unix socket.
-var errAgentWindows = errors.New("ssh-agent is not supported on Windows yet")
-
 // AgentState asks the ssh-agent for its keys. A missing agent is not an error:
-// Available is false and Note says why.
+// Available is false and Note says why, as a reason alone ("SSH_AUTH_SOCK is
+// not set") that the UI puts after its own words.
 func AgentState() Agent {
 	if runtime.GOOS == "windows" {
-		return Agent{Note: errAgentWindows.Error(), Loaded: map[string]bool{}}
+		// OpenSSH for Windows serves its agent on a named pipe, not a unix socket.
+		return Agent{Note: "not supported on Windows yet", Loaded: map[string]bool{}}
 	}
 	loaded, err := kagent.LoadedFingerprints()
 	if err != nil {
 		note := err.Error()
 		if os.Getenv("SSH_AUTH_SOCK") == "" {
-			note = "no ssh-agent: SSH_AUTH_SOCK is not set"
+			note = "SSH_AUTH_SOCK is not set"
 		}
 		return Agent{Note: note, Loaded: map[string]bool{}}
 	}

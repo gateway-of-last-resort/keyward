@@ -106,6 +106,28 @@ func deleteKeyCmd(k keys.Key) tea.Cmd {
 
 // canAddToAgent reports whether A can load k: an agent to load into, a
 // private key it can read, and not loaded already.
+// agentField is a key's ssh-agent row, alike in the key list's panel and in
+// the details.
+func agentField(a app.Agent, fingerprint string) string {
+	switch {
+	case !a.Available && a.Note == "":
+		return kit.Faint("not available")
+	case !a.Available:
+		return kit.Faint("not available (" + a.Note + ")")
+	case a.Loaded[fingerprint]:
+		return kit.Toned(kit.ToneOK, "✓ loaded")
+	}
+	return "not loaded"
+}
+
+// agentMissing is what A says when there is no ssh-agent to add a key to.
+func agentMissing(a app.Agent) string {
+	if a.Note == "" {
+		return "ssh-agent not available"
+	}
+	return "ssh-agent not available: " + a.Note
+}
+
 func canAddToAgent(d *appData, k keys.Key) bool {
 	return d.agent.Available && k.PrivateKeyPath != "" && k.Fingerprint != "" && !d.agent.Loaded[k.Fingerprint]
 }

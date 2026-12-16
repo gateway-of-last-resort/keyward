@@ -110,3 +110,26 @@ func TestHeader_LayerKeepsTabSummary(t *testing.T) {
 		t.Errorf("header over a layer = %q, want the tab's %q", line, m.keyList.summary())
 	}
 }
+
+func TestAgentField(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		agent app.Agent
+		field string
+		msg   string
+	}{
+		{"no socket", app.Agent{Note: "SSH_AUTH_SOCK is not set"}, "not available (SSH_AUTH_SOCK is not set)", "ssh-agent not available: SSH_AUTH_SOCK is not set"},
+		{"no reason", app.Agent{}, "not available", "ssh-agent not available"},
+		{"loaded", app.Agent{Available: true, Loaded: map[string]bool{"SHA256:x": true}}, "✓ loaded", ""},
+		{"not loaded", app.Agent{Available: true, Loaded: map[string]bool{}}, "not loaded", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := stripANSI(agentField(tc.agent, "SHA256:x")); got != tc.field {
+				t.Errorf("agentField = %q, want %q", got, tc.field)
+			}
+			if tc.msg != "" && agentMissing(tc.agent) != tc.msg {
+				t.Errorf("agentMissing = %q, want %q", agentMissing(tc.agent), tc.msg)
+			}
+		})
+	}
+}
