@@ -1,25 +1,37 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
+	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 
 	"github.com/gateway-of-last-resort/keyward/internal/app"
+	"github.com/gateway-of-last-resort/keyward/internal/storage"
 	"github.com/gateway-of-last-resort/keyward/internal/ui/kit"
 )
 
 // ── Settings screen ───────────────────────────────────────────────────────────
 
-type settingsStep int
+// The setting rows the cursor moves over, in display order.
+const (
+	settingPassword = iota
+	settingSSHDir
+	settingTheme
+	settingCount
+)
 
 const (
-	settingsMenu       settingsStep = iota
-	settingsChangePass              // 3-field password form
+	settingLabelWidth = 18
+	// settingValueCol is where values start: the row's gutter, the label, the gap.
+	settingValueCol = 2 + settingLabelWidth + 2
 )
 
 type settingsModel struct {
@@ -28,422 +40,418 @@ type settingsModel struct {
 	sshDir        string
 	vaultDir      string
 
-	step   settingsStep
-	cursor int // menu cursor
+	list kit.List
 
-	// change password fields
-	oldInput  textinput.Model
-	newInput  textinput.Model
-	confInput textinput.Model
-	passFocus int // 0 = old, 1 = new, 2 = conf
-	// changing is set while a password change runs, so a second Enter cannot
-	// start another one against the same file.
-	changing bool
+	// The SSH directory is edited in place, in its row.
+	editing  bool
+	dirInput textinput.Model
+	dirOff   int
+	dirErr   error
 
-	// ssh dir field, edited inline in the menu (no separate screen)
-	sshDirInput   textinput.Model
-	editingSSHDir bool
-
-	formErr error
+	themes *themeSaver
 }
 
-// settingsPasswordChangedMsg is emitted on successful password change.
-type settingsPasswordChangedMsg struct{}
+// sshDirCheckedMsg answers the check of a directory typed into the SSH
+// directory row: dir is its absolute path, err why it cannot be used.
+type sshDirCheckedMsg struct {
+	dir string
+	err error
+}
 
 func newSettingsModel(masterKeyPath, sshDir, vaultDir string) settingsModel {
-	old := textinput.New()
-	old.Placeholder = "current password"
-	old.Prompt = "" // focus shown by the row's accent bar
-	old.EchoMode = textinput.EchoPassword
-	old.EchoCharacter = '•'
-
-	nw := textinput.New()
-	nw.Placeholder = "new password"
-	nw.Prompt = ""
-	nw.EchoMode = textinput.EchoPassword
-	nw.EchoCharacter = '•'
-
-	conf := textinput.New()
-	conf.Placeholder = "confirm new password"
-	conf.Prompt = ""
-	conf.EchoMode = textinput.EchoPassword
-	conf.EchoCharacter = '•'
-
-	dir := textinput.New()
-	dir.Placeholder = "path to .ssh directory"
-	dir.Prompt = "" // edited inline; focus shown by the row's accent bar
-	dir.CharLimit = 256
-
 	return settingsModel{
 		masterKeyPath: masterKeyPath,
 		sshDir:        sshDir,
 		vaultDir:      vaultDir,
-		oldInput:      old,
-		newInput:      nw,
-		confInput:     conf,
-		sshDirInput:   dir,
+		list:          kit.NewList(settingCount).SetRows(settingCount),
+		themes:        &themeSaver{},
 	}
-}
-
-var settingsMenuItems = []string{
-	"Change master password",
-	"SSH directory",
 }
 
 func (m settingsModel) update(msg tea.Msg) (settingsModel, tea.Cmd) {
 	switch msg := msg.(type) {
-	case vaultErrMsg:
-		// password-change failure
-		m.changing = false
-		m.formErr = msg.err
-		m.oldInput.SetValue("")
-		m.oldInput.Focus()
-		m.newInput.Blur()
-		m.confInput.Blur()
-		m.passFocus = 0
-		return m, nil
-
-	case settingsPasswordChangedMsg:
-		m.changing = false
-		m.step = settingsMenu
-		m = m.clearPassInputs()
-		return m, showStatus(statusSuccess, "master password changed")
-
+	case sshDirCheckedMsg:
+		return m.dirChecked(msg)
 	case tea.KeyMsg:
-		if m.changing {
-			return m, nil
+		if m.editing {
+			return m.updateDir(msg)
 		}
-		m.formErr = nil
-		switch m.step {
-		case settingsMenu:
-			return m.updateMenu(msg)
-		case settingsChangePass:
-			return m.updateChangePass(msg)
+		return m.updateRows(msg)
+	}
+	if m.editing {
+		var cmd tea.Cmd
+		m.dirInput, cmd = m.dirInput.Update(msg)
+		return m, cmd
+	}
+	return m, nil
+}
+
+func (m settingsModel) updateRows(msg tea.KeyMsg) (settingsModel, tea.Cmd) {
+	if list, ok := m.list.Update(msg); ok {
+		m.list = list
+		return m, nil
+	}
+	switch m.list.Cursor() {
+	case settingPassword:
+		if kit.KeyOpen.Is(msg) {
+			return m, pushLayer(newPasswordModel(m.masterKeyPath))
+		}
+	case settingSSHDir:
+		if kit.KeyOpen.Is(msg) {
+			return m.editDir()
+		}
+	case settingTheme:
+		if kit.KeyChoose.Is(msg) || kit.KeyOpen.Is(msg) {
+			step := 1
+			if msg.Type == tea.KeyLeft {
+				step = -1
+			}
+			return m.changeTheme(step)
 		}
 	}
 	return m, nil
 }
 
-func (m settingsModel) updateMenu(msg tea.KeyMsg) (settingsModel, tea.Cmd) {
-	// When editing the SSH directory inline, keys drive the text input.
-	if m.editingSSHDir {
-		return m.updateEditSSHDir(msg)
-	}
-	switch msg.String() {
-	case "up", "k":
-		if m.cursor > 0 {
-			m.cursor--
-		}
-	case "down", "j":
-		if m.cursor < len(settingsMenuItems)-1 {
-			m.cursor++
-		}
-	case "enter":
-		switch m.cursor {
-		case 0:
-			m.step = settingsChangePass
-			m = m.clearPassInputs()
-			m.oldInput.Focus()
-			m.passFocus = 0
-		case 1:
-			// Edit inline in the menu; no separate screen.
-			m.editingSSHDir = true
-			m.sshDirInput.Width = m.sshDirWidth()
-			m.sshDirInput.SetValue(m.sshDir)
-			m.sshDirInput.Focus()
-			m.sshDirInput.CursorEnd()
-		}
-	}
-	return m, nil
-}
-
-func (m settingsModel) updateChangePass(msg tea.KeyMsg) (settingsModel, tea.Cmd) {
-	switch msg.String() {
-	case "esc":
-		m.step = settingsMenu
-		m = m.clearPassInputs()
-		return m, nil
-	case "tab", "down":
-		m = m.focusPass((m.passFocus + 1) % 3)
-		return m, nil
-	case "shift+tab", "up":
-		m = m.focusPass((m.passFocus + 2) % 3)
-		return m, nil
-	case "enter":
-		if m.passFocus < 2 {
-			m = m.focusPass(m.passFocus + 1)
-			return m, nil
-		}
-		return m.submitChangePass()
-	}
-	var cmd tea.Cmd
-	switch m.passFocus {
-	case 0:
-		m.oldInput, cmd = m.oldInput.Update(msg)
-	case 1:
-		m.newInput, cmd = m.newInput.Update(msg)
-	case 2:
-		m.confInput, cmd = m.confInput.Update(msg)
-	}
-	return m, cmd
-}
-
-func (m settingsModel) updateEditSSHDir(msg tea.KeyMsg) (settingsModel, tea.Cmd) {
-	switch msg.String() {
-	case "esc":
-		m.editingSSHDir = false
-		m.sshDirInput.Blur()
-		return m, nil
-	case "enter":
-		// Validate before committing: an unreadable or non-directory path
-		// must not blank the key list or get persisted to prefs.
-		newDir, err := app.ResolveSSHDir(m.sshDirInput.Value())
-		if err != nil {
-			m.formErr = err
-			return m, nil
-		}
-		m.sshDir = newDir
-		m.editingSSHDir = false
-		m.sshDirInput.Blur()
-		return m, func() tea.Msg { return settingsSSHDirChangedMsg{sshDir: newDir} }
-	}
-	// Keep the visible window bounded (like the config editor) so a long path
-	// scrolls within its fixed window instead of pushing out the frame.
-	m.sshDirInput.Width = m.sshDirWidth()
-	var cmd tea.Cmd
-	m.sshDirInput, cmd = m.sshDirInput.Update(msg)
-	return m, cmd
-}
-
-// settingsValueCol is the column where inline values (SSH dir, vault dir) begin,
-// leaving a clear gutter past the longest menu label so labels and values read
-// as two aligned columns instead of running together.
-const settingsValueCol = 28
-
-// settingsValuePad returns the spaces that advance from just after a 2-column
-// gutter + label to settingsValueCol.
-func settingsValuePad(label string) string {
-	n := settingsValueCol - 2 - lipgloss.Width(label)
+func (m settingsModel) changeTheme(step int) (settingsModel, tea.Cmd) {
+	n := len(kit.Themes)
 	if n < 2 {
-		n = 2
+		return m, showStatus(statusNotice, kit.Current().Name+" is the only theme so far")
 	}
-	return strings.Repeat(" ", n)
+	i := slices.IndexFunc(kit.Themes, func(t kit.Theme) bool { return t.Name == kit.Current().Name })
+	next := kit.Themes[(max(i, 0)+step+n)%n]
+	applyTheme(next)
+	return m, m.themes.save(m.vaultDir, next.Name)
 }
 
-// valueWidth is how many columns a static value (SSH dir / vault dir) may occupy
-// from settingsValueCol before it would reach the frame; longer values are
-// truncated with fitLeft so a long path never widens the frame.
+// ── SSH directory ─────────────────────────────────────────────────────────────
+
+func (m settingsModel) editDir() (settingsModel, tea.Cmd) {
+	// Only "~/" is expanded back, so a Windows "~\" path is edited in full.
+	value := kit.DisplayPath(m.sshDir)
+	if !strings.HasPrefix(value, "~/") {
+		value = m.sshDir
+	}
+	in := textinput.New()
+	in.Prompt = ""
+	in.Placeholder = "path to the .ssh directory"
+	in.CharLimit = 4096
+	in.SetValue(value)
+	in.CursorEnd()
+	cmd := in.Focus()
+	m.editing, m.dirInput, m.dirOff, m.dirErr = true, in, 0, nil
+	return m.scrollDir(), cmd
+}
+
+func (m settingsModel) updateDir(msg tea.KeyMsg) (settingsModel, tea.Cmd) {
+	switch {
+	case kit.KeyCancel.Is(msg):
+		m.editing = false
+		return m, nil
+	case kit.KeySubmit.Is(msg):
+		input := m.dirInput.Value()
+		return m, runBusy("checking the directory", func() tea.Msg { return checkSSHDir(input) })
+	}
+	m.dirErr = nil
+	var cmd tea.Cmd
+	m.dirInput, cmd = m.dirInput.Update(msg)
+	return m.scrollDir(), cmd
+}
+
+func checkSSHDir(input string) sshDirCheckedMsg {
+	dir, err := app.ResolveSSHDir(input)
+	if err == nil {
+		return sshDirCheckedMsg{dir: dir}
+	}
+	text := err.Error()
+	if abs, absErr := app.AbsPath(strings.TrimSpace(input)); absErr == nil && strings.TrimSpace(input) != "" {
+		text = strings.ReplaceAll(text, abs, kit.DisplayPath(abs))
+	}
+	return sshDirCheckedMsg{err: errors.New(text)}
+}
+
+func (m settingsModel) dirChecked(msg sshDirCheckedMsg) (settingsModel, tea.Cmd) {
+	if !m.editing {
+		return m, nil
+	}
+	if msg.err != nil {
+		m.dirErr = msg.err
+		return m, nil
+	}
+	m.editing = false
+	if msg.dir == filepath.Clean(m.sshDir) {
+		return m, nil
+	}
+	// The row changes when the root has read the new directory and calls
+	// refresh, so a directory it cannot read is never shown as in use.
+	return m, func() tea.Msg { return settingsSSHDirChangedMsg{sshDir: msg.dir} }
+}
+
 func (m settingsModel) valueWidth() int {
-	w := m.width - settingsValueCol - 2
-	if w < 10 {
-		w = 10
-	}
-	return w
+	return max(m.width-settingValueCol-kit.RightMargin, 10)
 }
 
-// sshDirWidth is the visible window for the inline SSH-dir input, anchored at
-// settingsValueCol with a buffer so the value never reaches the frame's edge.
-func (m settingsModel) sshDirWidth() int {
-	w := m.width - settingsValueCol - 4
-	if w < 10 {
-		w = 10
-	}
-	return w
-}
-
-// isBusy reports whether a text input inside settings has focus, so the root
-// model can suppress global key bindings (tab, q) while typing.
-func (m settingsModel) isBusy() bool {
-	return m.step != settingsMenu || m.editingSSHDir
-}
-
-func (m settingsModel) submitChangePass() (settingsModel, tea.Cmd) {
-	old := m.oldInput.Value()
-	nw := m.newInput.Value()
-	conf := m.confInput.Value()
-
-	if old == "" {
-		m.formErr = fmt.Errorf("current password must not be empty")
-		return m, nil
-	}
-	if nw == "" {
-		m.formErr = fmt.Errorf("new password must not be empty")
-		return m, nil
-	}
-	if nw != conf {
-		m.formErr = fmt.Errorf("passwords do not match")
-		m.confInput.SetValue("")
-		return m, nil
-	}
-
-	masterKeyPath := m.masterKeyPath
-	m.changing = true
-	return m, runBusy("changing the master password", func() tea.Msg {
-		if err := app.ChangePassword(masterKeyPath, old, nw); err != nil {
-			return vaultErrMsg{err}
-		}
-		return settingsPasswordChangedMsg{}
-	})
-}
-
-func (m settingsModel) focusPass(idx int) settingsModel {
-	m.passFocus = idx
-	if idx == 0 {
-		m.oldInput.Focus()
-	} else {
-		m.oldInput.Blur()
-	}
-	if idx == 1 {
-		m.newInput.Focus()
-	} else {
-		m.newInput.Blur()
-	}
-	if idx == 2 {
-		m.confInput.Focus()
-	} else {
-		m.confInput.Blur()
-	}
-	return m
-}
-
-func (m settingsModel) clearPassInputs() settingsModel {
-	m.oldInput.SetValue("")
-	m.newInput.SetValue("")
-	m.confInput.SetValue("")
-	m.oldInput.Blur()
-	m.newInput.Blur()
-	m.confInput.Blur()
+func (m settingsModel) scrollDir() settingsModel {
+	m.dirOff = kit.InputOffset(m.dirOff, m.dirInput.Position(), len([]rune(m.dirInput.Value())), m.valueWidth())
 	return m
 }
 
 // ── view ─────────────────────────────────────────────────────────────────────
 
 func (m settingsModel) view() string {
-	var sb strings.Builder
-	sb.WriteString(sectionHeaderStyle.Width(m.width).Render("Settings"))
-	sb.WriteString("\n\n")
-
-	switch m.step {
-	case settingsMenu:
-		sb.WriteString(m.viewMenu())
-	case settingsChangePass:
-		sb.WriteString(m.viewChangePass())
+	vw := m.valueWidth()
+	lines := []string{
+		kit.Section("Vault", m.width),
+		m.row(settingPassword, "Master password", "change", kit.Faint("change")),
 	}
-
-	return sb.String()
+	if m.editing {
+		lines = append(lines, m.dirEditor()...)
+	} else {
+		dir := kit.FitLeft(kit.DisplayPath(m.sshDir), vw)
+		lines = append(lines, m.row(settingSSHDir, "SSH directory", dir, nameStyle.Render(dir)))
+	}
+	lines = append(lines,
+		settingLine("Vault directory", kit.Faint(kit.FitLeft(kit.DisplayPath(m.vaultDir), vw))),
+		"",
+		kit.Section("Appearance", m.width),
+		m.themeRow(),
+	)
+	lines = append(lines, m.footer(len(lines))...)
+	if m.height > 0 && len(lines) > m.height {
+		lines = lines[:m.height]
+	}
+	return strings.Join(lines, "\n")
 }
 
-func (m settingsModel) viewMenu() string {
-	var sb strings.Builder
-
-	for i, label := range settingsMenuItems {
-		if i == m.cursor {
-			sb.WriteString(selectedRow(label))
-		} else {
-			sb.WriteString("  " + dimStyle.Render(label))
-		}
-		if i == 1 { // SSH directory: value (or inline editor) in the value column
-			sb.WriteString(settingsValuePad(label))
-			if m.editingSSHDir {
-				m.sshDirInput.Width = m.sshDirWidth()
-				sb.WriteString(m.sshDirInput.View())
-			} else {
-				sb.WriteString(dimStyle.Render(kit.FitLeft(m.sshDir, m.valueWidth())))
-			}
-		}
-		sb.WriteString("\n")
+// row draws a setting the cursor can be on: plain is its value on the selected
+// row, whose style colours it, styled is its value otherwise.
+func (m settingsModel) row(i int, label, plain, styled string) string {
+	if m.list.Cursor() == i {
+		return kit.Row(kit.Pad(label, settingLabelWidth)+"  "+plain, m.width, true)
 	}
+	return settingLine(label, styled)
+}
 
-	if m.editingSSHDir && m.formErr != nil {
-		sb.WriteString("\n")
-		for _, l := range errorLines(m.formErr, m.width-2, 2) {
-			sb.WriteString("  " + formErrorStyle.Render(l) + "\n")
+func settingLine(label, value string) string {
+	return kit.Gutter(false) + kit.Label(kit.Pad(label, settingLabelWidth)) + "  " + value
+}
+
+func (m settingsModel) dirEditor() []string {
+	vw := m.valueWidth()
+	lines := []string{kit.Gutter(true) + kit.Label(kit.Pad("SSH directory", settingLabelWidth)) + "  " +
+		kit.InputView(m.dirInput, m.dirOff, vw)}
+	if m.dirErr != nil {
+		indent := strings.Repeat(" ", settingValueCol)
+		for _, l := range errorLines(m.dirErr, vw, 3) {
+			lines = append(lines, indent+kit.Danger(l))
 		}
 	}
+	return lines
+}
 
-	sb.WriteString("\n\n")
-	sb.WriteString(dimStyle.Render("  vault dir" + settingsValuePad("vault dir") + kit.FitLeft(m.vaultDir, m.valueWidth())))
-	sb.WriteString("\n")
-
-	// Four blank rows above the footer, fewer on a short screen, none at all
-	// when the footer itself would not fit. view puts three rows above this.
-	blanks := 4
-	if m.height > 0 {
-		blanks = min(blanks, m.height-3-strings.Count(sb.String(), "\n")-1)
+// themeRow lists the themes with the one in use marked, or that one alone when
+// they do not fit side by side. Off the cursor the one in use reads like any
+// other value: in the accent colour it would look like a second selection.
+func (m settingsModel) themeRow() string {
+	var plain, styled []string
+	var chosenPlain, chosenStyled string
+	for _, t := range kit.Themes {
+		if t.Name == kit.Current().Name {
+			chosenPlain, chosenStyled = "‹ "+t.Name+" ›", nameStyle.Render(t.Name)
+			plain, styled = append(plain, chosenPlain), append(styled, chosenStyled)
+			continue
+		}
+		plain, styled = append(plain, nameStyle.Render(t.Name)), append(styled, kit.Faint(t.Name))
 	}
+	allPlain, allStyled := strings.Join(plain, "   "), strings.Join(styled, "   ")
+	if kit.Width(allPlain) > m.valueWidth() {
+		allPlain, allStyled = chosenPlain, chosenStyled
+	}
+	return m.row(settingTheme, "Theme", allPlain, allStyled)
+}
+
+// footer is the version line, a few rows below the settings and left out when
+// there is no room for it.
+func (m settingsModel) footer(used int) []string {
+	blanks := min(4, m.height-used-1)
 	if blanks < 0 {
-		return sb.String()
+		return nil
 	}
-	sb.WriteString(strings.Repeat("\n", blanks))
-
-	const repo = "github.com/gateway-of-last-resort"
-	footer := Version + "  ·  " + repo
-	pad := (m.width - len(footer)) / 2
-	if pad < 0 {
-		pad = 0
-	}
-	sb.WriteString(dimStyle.Render(strings.Repeat(" ", pad) + footer))
-	sb.WriteString("\n")
-	return sb.String()
-}
-
-func (m settingsModel) viewChangePass() string {
-	var sb strings.Builder
-	sb.WriteString("  " + labelStyle.Render("Change master password"))
-	sb.WriteString("\n\n")
-	rows := []struct {
-		label string
-		input string
-		focus int
-	}{
-		{"Current password", m.oldInput.View(), 0},
-		{"New password", m.newInput.View(), 1},
-		{"Confirm password", m.confInput.View(), 2},
-	}
-	for _, r := range rows {
-		sb.WriteString(rowGutter(m.passFocus == r.focus))
-		sb.WriteString(formLabelStyle.Render(r.label))
-		sb.WriteString("  ")
-		sb.WriteString(r.input)
-		sb.WriteString("\n")
-	}
-	if m.formErr != nil {
-		sb.WriteString("\n")
-		for _, l := range errorLines(m.formErr, m.width-2, 2) {
-			sb.WriteString("  " + formErrorStyle.Render(l) + "\n")
-		}
-	}
-	return sb.String()
+	text := kit.FitRight("keyward "+Version+" · github.com/gateway-of-last-resort", m.width)
+	pad := max((m.width-kit.Width(text))/2, 0)
+	return append(make([]string, blanks), strings.Repeat(" ", pad)+kit.Faint(text))
 }
 
 // ── screen ───────────────────────────────────────────────────────────────────
 
 func (m settingsModel) setSize(w, h int) screen {
 	m.width, m.height = w, h
+	if m.editing {
+		m = m.scrollDir()
+	}
 	return m
 }
 
 func (m settingsModel) handle(msg tea.Msg) (screen, tea.Cmd) { return m.update(msg) }
 
 func (m settingsModel) bindings() []key.Binding {
-	switch {
-	case m.editingSSHDir:
+	if m.editing {
 		return []key.Binding{kit.KeySubmit.Bind("save"), kit.KeyCancel.Bind("cancel")}
-	case m.step == settingsChangePass:
-		return []key.Binding{kit.KeyFields.Bind("field"), kit.KeySubmit.Bind("next / save"), kit.KeyCancel.Bind("cancel")}
 	}
-	return []key.Binding{kit.KeyMove.Bind("move"), kit.KeyOpen.Bind("change")}
+	out := []key.Binding{kit.KeyMove.Bind("move")}
+	switch {
+	case m.list.Cursor() != settingTheme:
+		out = append(out, kit.KeyOpen.Bind("change"))
+	case len(kit.Themes) > 1:
+		out = append(out, kit.KeyOpen.Bind("change"), kit.KeyChoose.Bind("choose"))
+	}
+	return out
 }
 
-func (m settingsModel) capturing() bool { return m.isBusy() }
+func (m settingsModel) helpBindings() []key.Binding {
+	out := append(kit.ListKeys(), kit.KeyOpen.Bind("change"))
+	if len(kit.Themes) > 1 {
+		out = append(out, kit.KeyChoose.Bind("choose theme"))
+	}
+	return out
+}
+
+func (m settingsModel) capturing() bool { return m.editing }
 
 func (m settingsModel) inputLine(int) string { return "" }
 
 func (m settingsModel) summary() string { return "" }
 
 func (m settingsModel) refresh(d *appData) screen {
-	if !m.editingSSHDir {
-		m.sshDir = d.sshDir
-	}
+	m.sshDir = d.sshDir
 	return m
 }
+
+// ── Theme ────────────────────────────────────────────────────────────────────
+
+// themeSaver writes the chosen theme off the event loop. Saves run on their own
+// goroutines, so each writes the latest choice, not the one it was started
+// with, and an older save cannot undo a newer one.
+type themeSaver struct {
+	latest atomic.Value // string
+	write  sync.Mutex
+}
+
+func (s *themeSaver) save(vaultDir, name string) tea.Cmd {
+	s.latest.Store(name)
+	return func() tea.Msg {
+		s.write.Lock()
+		defer s.write.Unlock()
+		latest, _ := s.latest.Load().(string)
+		if err := app.UpdatePrefs(vaultDir, func(p *storage.Prefs) { p.Theme = latest }); err != nil {
+			return errMsg{fmt.Errorf("theme not saved for the next start: %w", err)}
+		}
+		return nil
+	}
+}
+
+// ── Change master password ───────────────────────────────────────────────────
+
+// The form fields that no app.Field names.
+const (
+	fieldConfirmPassword = "confirm-password"
+	fieldSubmit          = "submit"
+)
+
+// settingsPasswordChangedMsg is emitted on successful password change.
+type settingsPasswordChangedMsg struct{}
+
+// passwordModel is the form layer that changes the master password.
+type passwordModel struct {
+	masterKeyPath string
+	form          kit.Form
+	// changing covers the moment before the root stops passing keys on: a
+	// second enter must not start another change against the same file.
+	changing bool
+}
+
+func newPasswordModel(masterKeyPath string) passwordModel {
+	return passwordModel{
+		masterKeyPath: masterKeyPath,
+		form: kit.NewForm("Change master password",
+			kit.PasswordField(string(app.FieldCurrentPassword), "Current", ""),
+			kit.PasswordField(string(app.FieldNewPassword), "New", ""),
+			kit.PasswordField(fieldConfirmPassword, "Confirm", ""),
+			kit.Button(fieldSubmit, "Change password"),
+		),
+	}
+}
+
+func (m passwordModel) update(msg tea.Msg) (passwordModel, tea.Cmd) {
+	switch msg := msg.(type) {
+	case vaultErrMsg:
+		m.changing = false
+		return m.fail(msg.err)
+	case settingsPasswordChangedMsg:
+		m.form = m.form.ClearSecrets()
+		return m, tea.Batch(popLayer(), showStatus(statusSuccess, "master password changed"))
+	case tea.KeyMsg:
+		if m.changing {
+			return m, nil
+		}
+	}
+	form, event, cmd := m.form.Update(msg)
+	m.form = form
+	switch event {
+	case kit.FormSubmit:
+		return m.submit()
+	case kit.FormCancel:
+		m.form = m.form.ClearSecrets()
+		return m, popLayer()
+	}
+	return m, cmd
+}
+
+func (m passwordModel) submit() (passwordModel, tea.Cmd) {
+	current := m.form.Value(string(app.FieldCurrentPassword))
+	next := m.form.Value(string(app.FieldNewPassword))
+	m.form = m.form.ClearErrors()
+	switch {
+	case current == "":
+		m.form = m.form.SetError(string(app.FieldCurrentPassword), "current password must not be empty")
+	case next == "":
+		m.form = m.form.SetError(string(app.FieldNewPassword), "new password must not be empty")
+	case next != m.form.Value(fieldConfirmPassword):
+		m.form = m.form.Set(fieldConfirmPassword, "").SetError(fieldConfirmPassword, "passwords do not match")
+	default:
+		masterKeyPath := m.masterKeyPath
+		m.changing = true
+		return m, runBusy("changing the master password", func() tea.Msg {
+			if err := app.ChangePassword(masterKeyPath, current, next); err != nil {
+				return vaultErrMsg{err}
+			}
+			return settingsPasswordChangedMsg{}
+		})
+	}
+	return m, nil
+}
+
+// fail puts a failed change under the field it is about, or in the message area.
+func (m passwordModel) fail(err error) (passwordModel, tea.Cmd) {
+	field, ok := app.FieldOf(err)
+	if !ok {
+		return m, showStatus(statusError, err.Error())
+	}
+	if field == app.FieldCurrentPassword {
+		m.form = m.form.Set(string(field), "")
+	}
+	m.form = m.form.SetError(string(field), err.Error())
+	return m, nil
+}
+
+func (m passwordModel) setSize(w, h int) screen {
+	m.form = m.form.SetSize(w, h)
+	return m
+}
+
+func (m passwordModel) handle(msg tea.Msg) (screen, tea.Cmd) { return m.update(msg) }
+func (m passwordModel) view() string                         { return m.form.View() }
+func (m passwordModel) bindings() []key.Binding              { return m.form.Keys() }
+func (m passwordModel) capturing() bool                      { return true }
+func (m passwordModel) inputLine(int) string                 { return "" }
+func (m passwordModel) summary() string                      { return "" }
+func (m passwordModel) refresh(*appData) screen              { return m }

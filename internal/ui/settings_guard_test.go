@@ -9,19 +9,16 @@ import (
 // A password change takes about a second of argon2. A second Enter in that
 // window used to start another change against the same file.
 func TestSettings_ChangePassIgnoresKeysWhileRunning(t *testing.T) {
-	m := newSettingsModel(filepath.Join(t.TempDir(), "master.key"), "/ssh", "/vault")
-	m = enterChangePass(m)
-	for _, in := range []string{"old", "new", "new"} {
-		m, _ = m.update(k(in))
-		m, _ = m.update(k("enter"))
-	}
-	if !m.changing {
-		t.Fatal("submitting the form should mark the change as running")
+	m := newPasswordModel(filepath.Join(t.TempDir(), "master.key"))
+	m, cmd := typePasswords(m, "old", "enter", "new", "enter", "new", "enter", "enter")
+	if !m.changing || cmd == nil {
+		t.Fatal("submitting the form should start the change")
 	}
 
-	m, cmd := m.update(k("enter"))
-	if cmd != nil {
-		t.Error("a second Enter started another password change")
+	for _, key := range []string{"enter", "esc"} {
+		if _, cmd := typePasswords(m, key); cmd != nil {
+			t.Errorf("%s while the change runs started something", key)
+		}
 	}
 
 	m, _ = m.update(vaultErrMsg{err: os.ErrNotExist})

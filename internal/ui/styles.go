@@ -73,7 +73,6 @@ var (
 	editSectionStyle     lipgloss.Style
 	notePromptStyle      lipgloss.Style
 	notePromptDimStyle   lipgloss.Style
-	welcomeStyle         lipgloss.Style
 
 	// config editor
 	paneHeaderStyle lipgloss.Style
@@ -150,7 +149,6 @@ func buildStyles() {
 	editSectionStyle = plain().Foreground(th.Label).Bold(true)
 	notePromptStyle = plain().Foreground(th.Accent)
 	notePromptDimStyle = plain().Foreground(th.Faint)
-	welcomeStyle = plain().Bold(true).Foreground(th.Accent).Padding(1, 0)
 
 	paneHeaderStyle = plain().Bold(true).Foreground(th.Text).
 		BorderStyle(lipgloss.NormalBorder()).BorderBottom(true).BorderForeground(th.Border)
