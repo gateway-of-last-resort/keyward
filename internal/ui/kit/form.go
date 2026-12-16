@@ -96,7 +96,9 @@ func AreaField(id, label, placeholder, value string) Field {
 	a.Prompt = ""
 	a.CharLimit = 0
 	a.SetHeight(4)
-	a.MaxHeight = 8
+	// MaxHeight also caps the lines one can type; 0 lifts it, and the four
+	// visible rows scroll.
+	a.MaxHeight = 0
 	a.SetValue(value)
 	a.Blur()
 	return Field{ID: id, Label: label, kind: kindArea, area: a}

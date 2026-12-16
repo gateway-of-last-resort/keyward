@@ -155,7 +155,7 @@ type agentForm struct {
 
 func newAgentForm(k keys.Key) agentForm {
 	return agentForm{key: k, form: kit.NewForm(
-		"Add to ssh-agent  "+kit.StripControl(kit.DisplayPath(k.PrivateKeyPath)),
+		"Add to ssh-agent  "+kit.StripControl(filepath.Base(k.PrivateKeyPath)),
 		kit.PasswordField("passphrase", "Passphrase", "the key's passphrase"),
 		kit.Button("add", "Add to agent"),
 	)}

@@ -439,3 +439,15 @@ func TestForm_TagsWrap(t *testing.T) {
 		t.Errorf("six picked tags at 80 columns should take two lines:\n%s", f.View())
 	}
 }
+
+// A note takes as many lines as one types; the area shows four and scrolls.
+func TestForm_AreaTakesManyLines(t *testing.T) {
+	f := NewForm("Edit", AreaField("note", "Note", "", strings.Repeat("line\n", 11)+"line"), Button("save", "Save")).SetSize(80, 30)
+	f = f.Focus("note")
+	f, _, _ = f.Update(press("ctrl+end"))
+	before := strings.Count(f.Value("note"), "\n")
+	f, _, _ = f.Update(press("enter"))
+	if got := strings.Count(f.Value("note"), "\n"); got != before+1 {
+		t.Fatalf("enter on line %d added no line: %d newlines", before+1, got)
+	}
+}
