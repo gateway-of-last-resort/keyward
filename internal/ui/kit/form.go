@@ -65,7 +65,8 @@ func newInput(placeholder, value string, limit int) textinput.Model {
 
 // TextField is a single-line text field.
 func TextField(id, label, placeholder, value string) Field {
-	return Field{ID: id, Label: label, kind: kindText, input: newInput(placeholder, value, 512)}
+	// No length limit: a config value or a long path must come back whole.
+	return Field{ID: id, Label: label, kind: kindText, input: newInput(placeholder, value, 0)}
 }
 
 // PasswordField is a text field that echoes bullets.
