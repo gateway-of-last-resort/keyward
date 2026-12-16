@@ -341,7 +341,8 @@ func (m auditModel) updateKey(msg tea.KeyMsg) (auditModel, tea.Cmd) {
 		}
 		question := fmt.Sprintf("remove %s? It may hold a private key, and this cannot be undone",
 			kit.DisplayPath(res.KeyPath))
-		return m, askConfirm(question, "remove", removeLeftoverCmd(m.sshDir, res.KeyPath))
+		return m, askConfirm(question, "remove",
+			runBusy("removing "+kit.StripControl(filepath.Base(res.KeyPath)), removeLeftoverCmd(m.sshDir, res.KeyPath)))
 	}
 	return m, nil
 }

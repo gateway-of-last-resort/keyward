@@ -117,12 +117,12 @@ func (m backupModel) updateKey(msg tea.KeyMsg) (backupModel, tea.Cmd) {
 		}
 		vaultDir := m.vaultDir
 		return m, askConfirm(fmt.Sprintf("delete backup %s? This cannot be undone", target.Name), "delete",
-			func() tea.Msg {
+			runBusy("deleting "+target.Name, func() tea.Msg {
 				if err := app.DeleteBackup(vaultDir, target.Path); err != nil {
 					return errMsg{err}
 				}
 				return backupDeletedMsg{}
-			})
+			}))
 	}
 	return m, nil
 }

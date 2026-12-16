@@ -170,7 +170,7 @@ func (m knownHostsModel) update(msg tea.Msg) (knownHostsModel, tea.Cmd) {
 	case kit.KeyCopy.Is(press):
 		return m, khCopyCmd(e)
 	case kit.KeyDelete.Is(press):
-		return m, askConfirm(khForgetQuestion(e), "forget", forgetHostCmd(m.path, e))
+		return m, askConfirm(khForgetQuestion(e), "forget", runBusy("forgetting "+khHostLabel(e), forgetHostCmd(m.path, e)))
 	}
 	return m, nil
 }
@@ -459,7 +459,7 @@ func (m khEntryModel) handle(msg tea.Msg) (screen, tea.Cmd) {
 		return m, khCopyCmd(m.entry)
 	case kit.KeyDelete.Is(press):
 		return m, askConfirm(khForgetQuestion(m.entry), "forget",
-			tea.Sequence(popLayer(), forgetHostCmd(m.path, m.entry)))
+			tea.Sequence(popLayer(), runBusy("forgetting "+khHostLabel(m.entry), forgetHostCmd(m.path, m.entry))))
 	}
 	return m, nil
 }

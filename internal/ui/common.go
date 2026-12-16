@@ -79,7 +79,8 @@ func keyHosts(cfg *config.Config, k keys.Key) []string {
 // askDeleteKey asks before k's files are removed. The key list and the key
 // details both offer d; they ask the same question and run the same command.
 func askDeleteKey(k keys.Key) tea.Cmd {
-	return askConfirm(deleteKeyQuestion(k), "delete", deleteKeyCmd(k))
+	return askConfirm(deleteKeyQuestion(k), "delete",
+		runBusy("deleting "+kit.StripControl(filepath.Base(k.IdentityPath())), deleteKeyCmd(k)))
 }
 
 // deleteKeyQuestion names every file a delete removes, an unrecognised
