@@ -54,6 +54,9 @@ var (
 
 	KeyYes = Key{[]string{"y", "Y"}, "y"}
 	KeyNo  = Key{[]string{"n", "N", "esc"}, "n / esc"}
+	// KeyN is n alone, for a question whose n does something and whose esc
+	// only closes it.
+	KeyN = Key{[]string{"n", "N"}, "n"}
 
 	KeyNextField = Key{[]string{"tab", "down"}, "tab"}
 	KeyPrevField = Key{[]string{"shift+tab", "up"}, "shift+tab"}

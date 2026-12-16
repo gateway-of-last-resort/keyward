@@ -611,6 +611,9 @@ func (m Model) key(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			cmd := m.confirm.onYes
 			m.confirm, m.quitAsked = nil, false
 			return m.propagateSize(), cmd
+		case m.confirm.choice() && kit.KeyBack.Is(msg):
+			m.confirm, m.quitAsked = nil, false
+			return m.propagateSize(), nil
 		case kit.KeyNo.Is(msg):
 			cmd := m.confirm.onNo
 			m.confirm, m.quitAsked = nil, false

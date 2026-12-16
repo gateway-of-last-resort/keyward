@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"cmp"
 	"fmt"
 	"strings"
 
@@ -80,8 +79,7 @@ func (m Model) tooSmallView() string {
 	// A question asked before the window shrank, or by q here, is answered
 	// here too.
 	if m.confirm != nil {
-		text = []string{"", kit.StripControl(m.confirm.question),
-			"y " + m.confirm.yes + " · n " + cmp.Or(m.confirm.no, "cancel"), ""}
+		text = []string{"", kit.StripControl(m.confirm.question), kit.Hints(m.confirm.answerKeys(), nil, w-4), ""}
 	}
 	var lines []string
 	for _, t := range text {
@@ -159,7 +157,7 @@ func (m Model) hintsBar() []string {
 		// The answer keys read together with the question above them, even
 		// over a running operation (ctrl+c asks about unsaved config there).
 		style = warnMsgStyle
-		line = kit.Hints([]key.Binding{kit.KeyYes.Bind(m.confirm.yes), kit.KeyNo.Bind(cmp.Or(m.confirm.no, "cancel"))}, nil, w-1)
+		line = kit.Hints(m.confirm.answerKeys(), nil, w-1)
 	case m.busy != "":
 		line = "working, ctrl+c quits"
 	case m.helpOpen:

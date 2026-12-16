@@ -515,3 +515,29 @@ func TestQuestion_KeepsItsEnd(t *testing.T) {
 		t.Fatalf("the question's start and end must both show:\n%s", v)
 	}
 }
+
+// In a question whose n does something (askChoice), esc cancels both answers.
+func TestAskChoice_EscCancels(t *testing.T) {
+	ran := map[string]bool{}
+	mark := func(name string) tea.Cmd {
+		return func() tea.Msg { ran[name] = true; return nil }
+	}
+	for _, key := range []string{"y", "n", "esc"} {
+		t.Run(key, func(t *testing.T) {
+			clear(ran)
+			m := applyUI(fullModel(t), askChoice("save first?", "save first", mark("yes"), "back up without", mark("no")))
+			if hints := stripANSI(strings.Join(m.hintsBar(), "\n")); !strings.Contains(hints, "esc cancel") || !strings.Contains(hints, "n back up without") {
+				t.Fatalf("hints = %q", hints)
+			}
+			next, cmd := m.Update(k(key))
+			runCmd(cmd)
+			if next.(Model).confirm != nil {
+				t.Fatal("any answer closes the question")
+			}
+			want := map[string]bool{"y": ran["yes"] && !ran["no"], "n": ran["no"] && !ran["yes"], "esc": !ran["yes"] && !ran["no"]}
+			if !want[key] {
+				t.Fatalf("%s ran %v", key, ran)
+			}
+		})
+	}
+}

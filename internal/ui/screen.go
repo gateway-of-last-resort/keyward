@@ -11,6 +11,7 @@ import (
 	"github.com/gateway-of-last-resort/keyward/internal/keys"
 	"github.com/gateway-of-last-resort/keyward/internal/knownhosts"
 	"github.com/gateway-of-last-resort/keyward/internal/storage"
+	"github.com/gateway-of-last-resort/keyward/internal/ui/kit"
 )
 
 // screen is a tab's content, or a layer on top of it (key details, a form).
@@ -100,13 +101,25 @@ type confirmMsg struct {
 	onNo     tea.Cmd
 }
 
+// choice reports a question from askChoice: its n does something, so esc
+// alone cancels.
+func (c confirmMsg) choice() bool { return c.no != "" }
+
+// answerKeys are the hints that answer the question.
+func (c confirmMsg) answerKeys() []key.Binding {
+	if c.choice() {
+		return []key.Binding{kit.KeyYes.Bind(c.yes), kit.KeyN.Bind(c.no), kit.KeyBack.Bind("cancel")}
+	}
+	return []key.Binding{kit.KeyYes.Bind(c.yes), kit.KeyNo.Bind("cancel")}
+}
+
 // askConfirm puts a yes/no question in the message area; n only closes it.
 func askConfirm(question, yes string, onYes tea.Cmd) tea.Cmd {
 	return func() tea.Msg { return confirmMsg{question: question, yes: yes, onYes: onYes} }
 }
 
 // askChoice puts a question whose n also does something: "save the config
-// first?" where n goes ahead without saving.
+// first?" where n goes ahead without saving, and esc cancels both.
 func askChoice(question, yes string, onYes tea.Cmd, no string, onNo tea.Cmd) tea.Cmd {
 	return func() tea.Msg {
 		return confirmMsg{question: question, yes: yes, onYes: onYes, no: no, onNo: onNo}
