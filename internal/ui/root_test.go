@@ -131,14 +131,14 @@ func TestQuit_AsksAboutUnsavedConfig(t *testing.T) {
 func TestNav_QDoesNotQuitWhileSearching(t *testing.T) {
 	m := Model{active: ScreenKeys}
 	m.keyList = newKeyListModel(nil, nil, "")
-	m.keyList.searching = true
+	m, _ = sendRoot(t, m, "/")
 	next, cmd := m.Update(k("q"))
 	m = next.(Model)
 	if _, ok := runCmd(cmd).(tea.QuitMsg); ok {
 		t.Fatal("q while searching must not quit")
 	}
-	if m.keyList.query != "q" {
-		t.Fatalf("q while searching should be typed; query = %q", m.keyList.query)
+	if line := stripANSI(m.keyList.inputLine(80)); !strings.Contains(line, "q") {
+		t.Fatalf("q while searching should be typed; field = %q", line)
 	}
 }
 
