@@ -431,3 +431,20 @@ func TestRestore_DropsConfigEdits(t *testing.T) {
 		t.Fatal("q quits without asking about edits the restore replaced")
 	}
 }
+
+// A config that exists but cannot be read reaches the screens as cfgErr, so
+// Config can say so instead of offering to create one.
+func TestReload_CarriesTheConfigReadError(t *testing.T) {
+	m := fullModel(t)
+	path := filepath.Join(m.sshDir, "config")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	m = settle(t, m, m.reloadKeys())
+	if d := m.data(); d.cfg != nil || d.cfgErr == nil {
+		t.Fatalf("after a reload with a directory in place of the config: cfg %v, cfgErr %v", d.cfg, d.cfgErr)
+	}
+}

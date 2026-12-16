@@ -8,6 +8,7 @@ package app
 
 import (
 	"errors"
+	"io/fs"
 	"path/filepath"
 
 	"github.com/gateway-of-last-resort/keyward/internal/audit"
@@ -21,7 +22,11 @@ type Snapshot struct {
 	SSHDir string
 	Keys   []keys.Key
 	Config *config.Config // nil when sshDir has no readable config
-	Report audit.AuditReport
+	// ConfigErr is why a config that exists could not be read (permissions,
+	// a directory in its place); nil when there is none or it was read. A
+	// screen must not offer to create a config while it is set.
+	ConfigErr error
+	Report    audit.AuditReport
 
 	KnownHosts []knownhosts.Entry
 	// KnownHostsErr is why known_hosts could not be read; the rest of the
@@ -40,10 +45,14 @@ func Load(sshDir, vaultDir string) (Snapshot, error) {
 		return Snapshot{SSHDir: sshDir}, err
 	}
 	var cfg *config.Config
-	if c, err := config.ParseFile(filepath.Join(sshDir, "config")); err == nil {
+	c, cfgErr := config.ParseFile(filepath.Join(sshDir, "config"))
+	switch {
+	case cfgErr == nil:
 		cfg = &c
+	case errors.Is(cfgErr, fs.ErrNotExist):
+		cfgErr = nil
 	}
-	s := Snapshot{SSHDir: sshDir, Keys: ks, Config: cfg, Report: audit.Run(ks, cfg, sshDir)}
+	s := Snapshot{SSHDir: sshDir, Keys: ks, Config: cfg, ConfigErr: cfgErr, Report: audit.Run(ks, cfg, sshDir)}
 	s.KnownHosts, s.KnownHostsErr = LoadKnownHosts(sshDir)
 	if vaultDir != "" {
 		s.Backups = ListBackups(vaultDir)

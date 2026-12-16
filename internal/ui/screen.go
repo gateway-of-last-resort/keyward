@@ -62,6 +62,7 @@ type appData struct {
 
 	keys          []keys.Key
 	cfg           *config.Config
+	cfgErr        error // a config exists but cannot be read: do not offer to create one
 	report        audit.AuditReport
 	knownHosts    []knownhosts.Entry
 	knownHostsErr error

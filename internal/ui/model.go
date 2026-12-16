@@ -64,6 +64,7 @@ type Model struct {
 	identity          age.Identity
 	store             *storage.Store
 	cfg               *config.Config
+	cfgErr            error
 	report            audit.AuditReport
 	knownHostsEntries []knownhosts.Entry
 	knownHostsErr     error
@@ -366,6 +367,7 @@ func (m Model) data() *appData {
 		historyDir:    storage.ConfigHistoryDir(m.vaultDir),
 		keys:          m.keys,
 		cfg:           m.cfg,
+		cfgErr:        m.cfgErr,
 		report:        m.report,
 		knownHosts:    m.knownHostsEntries,
 		knownHostsErr: m.knownHostsErr,
@@ -774,6 +776,7 @@ func (m Model) keysReloaded(msg keysReloadedMsg) (Model, tea.Cmd) {
 	if !sameDir || m.cfg == nil || !m.cfg.Modified {
 		m.cfg = msg.snap.Config // nil if there is no config in the SSH dir
 	}
+	m.cfgErr = msg.snap.ConfigErr
 	m = m.refreshAll()
 	var cmds []tea.Cmd
 	if !sameDir {

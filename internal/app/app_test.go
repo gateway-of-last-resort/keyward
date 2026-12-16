@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"errors"
+	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
@@ -398,4 +399,63 @@ func TestAddToAgent_WrongPassphraseIsAFieldError(t *testing.T) {
 	if st := AgentState(); !st.Available || !st.Loaded[k.Fingerprint] {
 		t.Errorf("agent state after adding: %+v", st)
 	}
+}
+
+// A config that exists is never replaced by an empty one, whatever the screen
+// believed: one that cannot be read, a directory in its place, one that
+// appeared after the last scan.
+func TestCreateConfig_NeverReplacesAFile(t *testing.T) {
+	t.Run("file appeared", func(t *testing.T) {
+		dir := t.TempDir()
+		body := []byte("Host keep\n    User me\n")
+		if err := os.WriteFile(filepath.Join(dir, "config"), body, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := CreateConfig(dir); !errors.Is(err, fs.ErrExist) {
+			t.Fatalf("CreateConfig over an existing file: err = %v, want fs.ErrExist", err)
+		}
+		if got, _ := os.ReadFile(filepath.Join(dir, "config")); !bytes.Equal(got, body) {
+			t.Fatalf("existing config changed to %q", got)
+		}
+	})
+	t.Run("none yet", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), ".ssh")
+		c, err := CreateConfig(dir)
+		if err != nil || c == nil || len(c.Blocks) != 0 {
+			t.Fatalf("CreateConfig in a fresh dir: %v, %+v", err, c)
+		}
+	})
+}
+
+func TestLoad_UnreadableConfigIsAnError(t *testing.T) {
+	t.Run("missing", func(t *testing.T) {
+		s, err := Load(t.TempDir(), "")
+		if err != nil || s.Config != nil || s.ConfigErr != nil {
+			t.Fatalf("no config: snapshot err %v, Config %v, ConfigErr %v", err, s.Config, s.ConfigErr)
+		}
+	})
+	t.Run("a directory in its place", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.Mkdir(filepath.Join(dir, "config"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		s, err := Load(dir, "")
+		if err != nil || s.Config != nil || s.ConfigErr == nil {
+			t.Fatalf("config is a directory: snapshot err %v, Config %v, ConfigErr %v", err, s.Config, s.ConfigErr)
+		}
+	})
+	t.Run("no read permission", func(t *testing.T) {
+		if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+			t.Skip("mode 000 does not stop reading here")
+		}
+		dir := t.TempDir()
+		path := filepath.Join(dir, "config")
+		if err := os.WriteFile(path, []byte("Host x\n"), 0000); err != nil {
+			t.Fatal(err)
+		}
+		s, err := Load(dir, "")
+		if err != nil || s.Config != nil || !errors.Is(s.ConfigErr, fs.ErrPermission) {
+			t.Fatalf("unreadable config: snapshot err %v, Config %v, ConfigErr %v", err, s.Config, s.ConfigErr)
+		}
+	})
 }

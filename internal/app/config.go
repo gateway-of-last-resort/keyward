@@ -10,13 +10,23 @@ import (
 )
 
 // CreateConfig writes an empty config in sshDir (creating the directory) and
-// returns it parsed.
+// returns it parsed. It never replaces a file that is already there, even one
+// it cannot read or one that appeared since the screen last looked: that is
+// an error wrapping fs.ErrExist.
 func CreateConfig(sshDir string) (*config.Config, error) {
 	path := filepath.Join(sshDir, "config")
 	if err := os.MkdirAll(sshDir, 0700); err != nil {
 		return nil, err
 	}
-	if err := fsutil.WriteAtomic(path, []byte(""), 0600); err != nil {
+	// O_EXCL instead of fsutil.WriteAtomic: a rename would replace the file.
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err := f.Close(); err != nil {
+		return nil, err
+	}
+	if err := fsutil.SyncDir(sshDir); err != nil {
 		return nil, err
 	}
 	c, err := config.ParseFile(path)
