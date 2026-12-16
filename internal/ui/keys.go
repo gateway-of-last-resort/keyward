@@ -210,9 +210,13 @@ func (m keyListModel) typeFilter(km tea.KeyMsg) keyListModel {
 	switch {
 	case !changed:
 		return m
-	case m.filter.Typing() && m.filter.Query() != "": // a new query starts at its first match
-		m = m.rebuild("")
-		m.list = m.list.Select(0)
+	case m.filter.Typing() && m.filter.Query() != "":
+		// As on every tab: the selected key stays selected while it matches,
+		// else the first match is.
+		m = m.rebuild(was)
+		if m.selectedPath() != was {
+			m.list = m.list.Select(0)
+		}
 		return m
 	}
 	return m.unfiltered(was)
