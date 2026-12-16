@@ -102,6 +102,7 @@ var (
 	dangerStyle   lipgloss.Style
 	warningStyle  lipgloss.Style
 	focusStyle    lipgloss.Style
+	valueStyle    lipgloss.Style // a chosen value away from the cursor
 	buttonStyle   lipgloss.Style
 	pressStyle    lipgloss.Style
 	toneStyle     map[Tone]lipgloss.Style
@@ -118,6 +119,7 @@ func buildStyles() {
 	dangerStyle = plain().Foreground(t.Danger).Bold(true)
 	warningStyle = plain().Foreground(t.Warning).Bold(true)
 	focusStyle = plain().Background(t.SelBg).Foreground(t.Accent).Bold(true)
+	valueStyle = plain().Foreground(t.Text)
 	buttonStyle = plain().Background(t.SelBg).Foreground(t.Comment).Padding(0, 1)
 	pressStyle = plain().Background(t.Accent).Foreground(t.OnAccent).Bold(true).Padding(0, 1)
 	toneStyle = map[Tone]lipgloss.Style{

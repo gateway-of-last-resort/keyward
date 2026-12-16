@@ -6,6 +6,7 @@ import (
 
 	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -519,6 +520,30 @@ func TestForm_LongFieldErrorWraps(t *testing.T) {
 	for _, l := range strings.Split(view, "\n") {
 		if Width(l) > 80-RightMargin {
 			t.Errorf("%q is %d cells", l, Width(l))
+		}
+	}
+}
+
+// Away from the cursor a chosen value, a toggle that is on and a picked tag
+// read as plain values: accent marks only the focused field.
+func TestForm_AccentOnlyUnderTheCursor(t *testing.T) {
+	// 0 is termenv's TrueColor; naming it would make termenv a direct dependency.
+	prev := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(0)
+	defer lipgloss.SetColorProfile(prev)
+	if ansi.Strip(accentStyle.Render("x")) == accentStyle.Render("x") {
+		t.Fatal("the colour profile did not take")
+	}
+	f := NewForm("Edit",
+		TextField("name", "Name", "", "n"),
+		ChoiceField("algo", "Algorithm", []string{"ed25519", "rsa"}, 0),
+		ToggleField("empty", "Empty", "allow", true),
+		TagsField("tags", "Tags", []string{"work", "git"}, []string{"work"}),
+		Button("go", "Save")).SetSize(80, 30)
+	view := f.Focus("name").View()
+	for _, s := range []string{accentStyle.Render("ed25519"), accentStyle.Render("[x]"), accentStyle.Render("[work]")} {
+		if strings.Contains(view, s) {
+			t.Errorf("%q is accented away from the cursor", ansi.Strip(s))
 		}
 	}
 }

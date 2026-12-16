@@ -590,7 +590,8 @@ func (f Form) row(i int) []string {
 			case j == fd.choice && focused:
 				parts = append(parts, focusStyle.Render("‹ "+c+" ›"))
 			case j == fd.choice:
-				parts = append(parts, accentStyle.Render(c))
+				// Accent marks only what the cursor is on.
+				parts = append(parts, valueStyle.Render(c))
 			default:
 				parts = append(parts, Faint(c))
 			}
@@ -605,7 +606,7 @@ func (f Form) row(i int) []string {
 		if focused {
 			box = focusStyle.Render(box)
 		} else if fd.on {
-			box = accentStyle.Render(box)
+			box = valueStyle.Render(box)
 		}
 		return []string{head + box + note(3)}
 	case kindTags:
@@ -619,7 +620,7 @@ func (f Form) row(i int) []string {
 			case focused && j == fd.choice:
 				parts = append(parts, focusStyle.Render(text))
 			case fd.picked[t]:
-				parts = append(parts, accentStyle.Render(text))
+				parts = append(parts, valueStyle.Render(text))
 			default:
 				parts = append(parts, Faint(text))
 			}
