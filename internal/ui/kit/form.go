@@ -258,18 +258,18 @@ func (f Form) Update(msg tea.Msg) (Form, FormEvent, tea.Cmd) {
 	switch {
 	case KeyCancel.Is(km):
 		return f, FormCancel, nil
-	case km.String() == "tab":
+	case KeyTab.Is(km):
 		return f.move(1), FormNone, nil
-	case km.String() == "shift+tab":
+	case KeyShiftTab.Is(km):
 		return f.move(-1), FormNone, nil
 	}
 
 	switch fd.kind {
 	case kindArea:
 		switch {
-		case km.String() == "up" && fd.area.Line() == 0:
+		case KeyArrowUp.Is(km) && fd.area.Line() == 0:
 			return f.move(-1), FormNone, nil
-		case km.String() == "down" && fd.area.Line() >= fd.area.LineCount()-1:
+		case KeyArrowDown.Is(km) && fd.area.Line() >= fd.area.LineCount()-1:
 			return f.move(1), FormNone, nil
 		}
 		before := fd.area.Value()
@@ -284,9 +284,9 @@ func (f Form) Update(msg tea.Msg) (Form, FormEvent, tea.Cmd) {
 	}
 
 	switch {
-	case km.String() == "down":
+	case KeyArrowDown.Is(km):
 		return f.move(1), FormNone, nil
-	case km.String() == "up":
+	case KeyArrowUp.Is(km):
 		return f.move(-1), FormNone, nil
 	case KeySubmit.Is(km):
 		return f.move(1), FormNone, nil
@@ -296,7 +296,7 @@ func (f Form) Update(msg tea.Msg) (Form, FormEvent, tea.Cmd) {
 	case kindChoice:
 		if KeyChoose.Is(km) && len(fd.choices) > 0 {
 			step := 1
-			if km.String() == "left" {
+			if KeyArrowLeft.Is(km) {
 				step = len(fd.choices) - 1
 			}
 			fd.choice = (fd.choice + step) % len(fd.choices)
@@ -308,12 +308,12 @@ func (f Form) Update(msg tea.Msg) (Form, FormEvent, tea.Cmd) {
 			return f.edited(true), FormEdit, nil
 		}
 	case kindTags:
-		switch km.String() {
-		case "left":
+		switch {
+		case KeyArrowLeft.Is(km):
 			fd.choice = max(fd.choice-1, 0)
-		case "right":
+		case KeyArrowRight.Is(km):
 			fd.choice = min(fd.choice+1, len(fd.choices)-1)
-		case " ":
+		case KeySpace.Is(km):
 			if len(fd.choices) > 0 {
 				t := fd.choices[fd.choice]
 				fd.picked[t] = !fd.picked[t]
@@ -392,6 +392,15 @@ func (f Form) Tags(id string) []string {
 		}
 	}
 	return out
+}
+
+// SetOn turns toggle field id on or off.
+func (f Form) SetOn(id string, on bool) Form {
+	if i := f.index(id); i >= 0 {
+		f.fields = slices.Clone(f.fields)
+		f.fields[i].on = on
+	}
+	return f
 }
 
 // Set replaces the text of field id.

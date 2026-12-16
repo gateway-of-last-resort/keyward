@@ -236,7 +236,7 @@ func (m configModel) hostsKey(km tea.KeyMsg) (configModel, tea.Cmd) {
 			return m, showStatus(statusNotice, "clear the filter (esc) to reorder hosts")
 		}
 		to := m.block + 1
-		if km.String() == "K" {
+		if kit.KeyItemUp.Is(km) {
 			to = m.block - 1
 		}
 		if to >= 0 && to < len(m.cfg.Blocks) {

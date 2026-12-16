@@ -601,7 +601,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // key handles a key press: the root-level layers take it first, then the
 // keys that work everywhere, then the screen on top.
 func (m Model) key(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	if msg.String() == "ctrl+c" {
+	if kit.KeyForceQuit.Is(msg) {
 		if m.quitAsked {
 			return m, tea.Quit
 		}

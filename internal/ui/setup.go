@@ -48,7 +48,7 @@ func entryView(width, height int, busy bool, form kit.Form, heading ...string) s
 }
 
 func quitBinding() key.Binding {
-	return key.NewBinding(key.WithKeys("ctrl+c"), key.WithHelp("ctrl+c", "quit"))
+	return kit.KeyForceQuit.Bind("quit")
 }
 
 // ── Setup screen (first run) ──────────────────────────────────────────────────

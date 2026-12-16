@@ -103,7 +103,7 @@ func (m settingsModel) updateRows(msg tea.KeyMsg) (settingsModel, tea.Cmd) {
 	case settingTheme:
 		if kit.KeyChoose.Is(msg) || kit.KeyOpen.Is(msg) {
 			step := 1
-			if msg.Type == tea.KeyLeft {
+			if kit.KeyArrowLeft.Is(msg) {
 				step = -1
 			}
 			return m.changeTheme(step)

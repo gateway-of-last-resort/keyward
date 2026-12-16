@@ -48,6 +48,8 @@ var (
 	KeyCopy      = Key{[]string{"c"}, "c"} // to the clipboard, nothing else
 	KeyDuplicate = Key{[]string{"C"}, "C"}
 	KeyMoveItem  = Key{[]string{"J", "K"}, "J/K"}
+	KeyItemUp    = Key{[]string{"K"}, "K"}
+	KeyItemDown  = Key{[]string{"J"}, "J"}
 	KeyToggle    = Key{[]string{"t"}, "t"}
 	KeySave      = Key{[]string{"s"}, "s"}
 	KeyAgent     = Key{[]string{"A"}, "A"}
@@ -63,6 +65,16 @@ var (
 	KeyFields    = Key{[]string{"tab", "shift+tab", "up", "down"}, "↑/↓ tab"}
 	KeyChoose    = Key{[]string{"left", "right", " "}, "←/→"}
 	KeySpace     = Key{[]string{" "}, "space"}
+	// The arrow keys alone, where k/j and h/l are text being typed.
+	KeyArrowUp    = Key{[]string{"up"}, "↑"}
+	KeyArrowDown  = Key{[]string{"down"}, "↓"}
+	KeyArrowLeft  = Key{[]string{"left"}, "←"}
+	KeyArrowRight = Key{[]string{"right"}, "→"}
+	KeyTab        = Key{[]string{"tab"}, "tab"}
+	KeyShiftTab   = Key{[]string{"shift+tab"}, "shift+tab"}
+	// KeyForceQuit quits from anywhere, even mid-operation or with a field
+	// focused; the root asks first about unsaved config edits.
+	KeyForceQuit = Key{[]string{"ctrl+c"}, "ctrl+c"}
 	KeySubmit    = Key{[]string{"enter"}, "enter"}
 	KeyCancel    = Key{[]string{"esc"}, "esc"}
 

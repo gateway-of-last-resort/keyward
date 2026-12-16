@@ -51,10 +51,7 @@ func (m importModel) edited() importModel {
 		return m
 	}
 	if m.conflict {
-		if m.form.On(importOverwrite) {
-			m.form, _, _ = m.form.Focus(importOverwrite).Update(tea.KeyMsg{Type: tea.KeySpace})
-		}
-		m.form = m.form.Focus(importPath).Show(importOverwrite, false)
+		m.form = m.form.SetOn(importOverwrite, false).Show(importOverwrite, false)
 		m.conflict = false
 	}
 	target := "-"
