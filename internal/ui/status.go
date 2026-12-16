@@ -139,7 +139,7 @@ func (m Model) statusLines() []string {
 	// Continuation lines are indented to start under the text, not the icon.
 	// One column of gutter, matching the hints bar.
 	prefix := " " + statusPrefix[level]
-	indent := lipgloss.Width(prefix)
+	indent := kit.Width(prefix)
 	w := max(m.innerWidth(), indent+10)
 	wrap := func(t string) []string { return strings.Split(lipgloss.NewStyle().Width(w-indent).Render(t), "\n") }
 	wrapped := wrap(text)
@@ -159,7 +159,7 @@ func (m Model) statusLines() []string {
 	if len(wrapped) > maxStatusLines {
 		wrapped = wrapped[:maxStatusLines]
 		last := strings.TrimRight(wrapped[maxStatusLines-1], " ")
-		if lipgloss.Width(last) <= w-2 {
+		if kit.Width(last) <= w-2 {
 			last += " …"
 		} else {
 			last = kit.FitRight(last, w)

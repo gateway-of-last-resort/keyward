@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/bubbles/key"
-	"github.com/charmbracelet/lipgloss"
 
 	"github.com/gateway-of-last-resort/keyward/internal/ui/kit"
 )
@@ -119,8 +118,8 @@ func (m Model) header() []string {
 	if sum == "" {
 		sum = m.tabScreen(m.active).summary()
 	}
-	if sum != "" && lipgloss.Width(sum) <= summaryRoom(w) {
-		gap := w - lipgloss.Width(left) - lipgloss.Width(sum) - 1
+	if sum != "" && kit.Width(sum) <= summaryRoom(w) {
+		gap := w - kit.Width(left) - kit.Width(sum) - 1
 		left += strings.Repeat(" ", gap) + titleRightStyle.Render(sum)
 	}
 	return []string{left, rule}
@@ -141,7 +140,7 @@ func headerLeft() string {
 // that is not shown, so a screen with a long one picks a shorter form by it.
 // One cell of gap is enough: the tab before it already pads by one.
 func summaryRoom(width int) int {
-	return max(width-lipgloss.Width(headerLeft())-2, 0)
+	return max(width-kit.Width(headerLeft())-2, 0)
 }
 
 // globalBindings are the keys that work on every tab while nothing captures
