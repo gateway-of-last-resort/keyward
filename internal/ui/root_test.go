@@ -11,6 +11,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/gateway-of-last-resort/keyward/internal/app"
 	"github.com/gateway-of-last-resort/keyward/internal/keys"
 )
 
@@ -555,5 +556,33 @@ func TestHelp_MovementKeysAreEverywhere(t *testing.T) {
 		if strings.Contains(screen, k) || !strings.Contains(everywhere, k) {
 			t.Errorf("%s belongs under Everywhere only:\n%s", k, view)
 		}
+	}
+}
+
+// Copying with no way to copy is one notice from the root, whichever tab
+// asked, and it does not stick like an error.
+func TestCopy_NoClipboardIsANotice(t *testing.T) {
+	m := fullModel(t)
+	m.clip = app.Clipboard{}
+	next, _ := m.Update(copyMsg{text: "x", what: "path"})
+	m = next.(Model)
+	if m.status.level != statusNotice || m.status.text != app.ErrNoClipboard.Error() {
+		t.Fatalf("status = %+v, want the no-clipboard notice", m.status)
+	}
+}
+
+// Deleting a key asks, then runs as a busy operation like every other
+// change on disk.
+func TestDeleteKey_RunsBusy(t *testing.T) {
+	m := fullModel(t)
+	m = applyUI(m, askDeleteKey(m.keys[0]))
+	if m.confirm == nil {
+		t.Fatal("delete asks first")
+	}
+	_, cmd := m.Update(k("y"))
+	if seq, ok := sequence(runCmd(cmd)); !ok || len(seq) != 2 {
+		t.Fatalf("y runs a busy sequence, got %T", runCmd(cmd))
+	} else if _, ok := runCmd(seq[0]).(busyMsg); !ok {
+		t.Fatal("the operation starts by showing the spinner")
 	}
 }

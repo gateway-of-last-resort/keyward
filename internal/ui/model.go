@@ -545,6 +545,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(cmd, refreshAgentCmd())
 
 	case copyMsg:
+		// No way to copy is a fact of this terminal, not a failure: every
+		// screen gets the same notice, whether or not it checked first.
+		if m.clip.Kind() == app.ClipboardNone && msg.err == nil {
+			return m.setStatus(statusNotice, app.ErrNoClipboard.Error())
+		}
 		return m, m.copyCmd(msg)
 
 	case keyGeneratedMsg:
