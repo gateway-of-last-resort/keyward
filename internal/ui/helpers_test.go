@@ -133,7 +133,7 @@ func fullModel(t *testing.T) Model {
 	if err := os.WriteFile(filepath.Join(sshDir, "config"), cfgBytes, 0600); err != nil {
 		t.Fatal(err)
 	}
-	cfg := config.ParseBytes("config", cfgBytes)
+	cfg := config.ParseBytes(filepath.Join(sshDir, "config"), cfgBytes)
 	report := audit.Run(keyFixture(), &cfg, sshDir)
 
 	m := New(keyFixture(), &cfg, report, sshDir, vaultDir)

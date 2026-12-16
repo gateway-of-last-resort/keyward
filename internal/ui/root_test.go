@@ -3,7 +3,9 @@ package ui
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -358,5 +360,74 @@ func TestOpenKey_ReplacesKeysLayers(t *testing.T) {
 	}
 	if d := topIs[keyDetailModel](t, m); d.key.IdentityPath() != ks[1].IdentityPath() {
 		t.Errorf("details show %s, want %s", d.key.IdentityPath(), ks[1].IdentityPath())
+	}
+}
+
+func TestSaveConfigThen(t *testing.T) {
+	marker := func() (tea.Cmd, *atomic.Bool) {
+		ran := new(atomic.Bool)
+		return func() tea.Msg { ran.Store(true); return nil }, ran
+	}
+	path := func(m Model) string { return filepath.Join(m.sshDir, "config") }
+
+	t.Run("nothing to save runs then at once", func(t *testing.T) {
+		m := fullModel(t)
+		then, ran := marker()
+		m = settle(t, m, saveConfigThen(then))
+		if !ran.Load() || strings.Contains(m.View(), "config saved") {
+			t.Fatalf("then ran = %v, view:\n%s", ran.Load(), m.View())
+		}
+	})
+
+	t.Run("saves, then runs then", func(t *testing.T) {
+		m := fullModel(t)
+		m.cfg.Modified = true
+		then, ran := marker()
+		m = settle(t, m, saveConfigThen(then))
+		if !ran.Load() || m.cfg == nil || m.cfg.Modified || !strings.Contains(m.View(), "config saved") {
+			t.Fatalf("then ran = %v, cfg = %+v, view:\n%s", ran.Load(), m.cfg, m.View())
+		}
+	})
+
+	for _, answer := range []string{"n", "y"} {
+		t.Run("changed on disk, "+answer, func(t *testing.T) {
+			m := fullModel(t)
+			m.cfg.Modified = true
+			outside := []byte("Host outside\n    User other\n")
+			if err := os.WriteFile(path(m), outside, 0600); err != nil {
+				t.Fatal(err)
+			}
+			then, ran := marker()
+			m = settle(t, m, saveConfigThen(then))
+			if ran.Load() || !strings.Contains(m.View(), "changed on disk") {
+				t.Fatalf("a file changed on disk asks before anything runs:\n%s", m.View())
+			}
+			m = press(t, m, answer)
+			got, err := os.ReadFile(path(m))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !ran.Load() {
+				t.Fatalf("%s goes on with what waited for the save", answer)
+			}
+			if kept := string(got) == string(outside); kept != (answer == "n") {
+				t.Fatalf("%s: file on disk now %q", answer, got)
+			}
+		})
+	}
+}
+
+func TestRestore_DropsConfigEdits(t *testing.T) {
+	m := fullModel(t)
+	m.cfg.Modified = true
+	before := m.cfg
+	m = settle(t, m, func() tea.Msg { return backupResultMsg{msg: "restored", restored: true} })
+	if m.cfg == nil || m.cfg == before || m.cfg.Modified {
+		t.Fatalf("after a restore the editor shows the restored file, cfg = %+v", m.cfg)
+	}
+	if _, cmd := m.Update(k("q")); cmd == nil {
+		t.Fatal("q quits without asking about edits the restore replaced")
+	} else if _, ok := runCmd(cmd).(tea.QuitMsg); !ok {
+		t.Fatal("q quits without asking about edits the restore replaced")
 	}
 }

@@ -90,16 +90,38 @@ type openKeyMsg struct{ key keys.Key }
 func openKey(k keys.Key) tea.Cmd { return func() tea.Msg { return openKeyMsg{k} } }
 
 // confirmMsg asks the root to put a question to the user: y runs onYes,
-// n or esc drops it, any other key does nothing.
+// n or esc runs onNo (nil drops the question), any other key does nothing.
 type confirmMsg struct {
 	question string
 	yes      string // what y does, for the hint: "delete"
 	onYes    tea.Cmd
+	no       string // what n does; "" reads as "cancel"
+	onNo     tea.Cmd
 }
 
-// askConfirm puts a yes/no question in the message area.
+// askConfirm puts a yes/no question in the message area; n only closes it.
 func askConfirm(question, yes string, onYes tea.Cmd) tea.Cmd {
 	return func() tea.Msg { return confirmMsg{question: question, yes: yes, onYes: onYes} }
+}
+
+// askChoice puts a question whose n also does something: "save the config
+// first?" where n goes ahead without saving.
+func askChoice(question, yes string, onYes tea.Cmd, no string, onNo tea.Cmd) tea.Cmd {
+	return func() tea.Msg {
+		return confirmMsg{question: question, yes: yes, onYes: onYes, no: no, onNo: onNo}
+	}
+}
+
+// saveConfigMsg asks the root to write the config editor's edits to disk and
+// then run then; every save, from the Config tab or before a backup, goes
+// through it. Nothing to save runs then at once.
+type saveConfigMsg struct {
+	then      tea.Cmd
+	overwrite bool // write over a file that changed on disk since it was read
+}
+
+func saveConfigThen(then tea.Cmd) tea.Cmd {
+	return func() tea.Msg { return saveConfigMsg{then: then} }
 }
 
 // busyMsg starts an operation the user waits for: label shows next to a

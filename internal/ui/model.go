@@ -2,6 +2,7 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -579,6 +580,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case backupResultMsg:
 		return m.backupResult(msg)
+
+	case saveConfigMsg:
+		return m, m.saveConfig(msg)
+
+	case configWrittenMsg:
+		return m.configWritten(msg)
 	}
 
 	return m.updateTop(msg)
@@ -608,8 +615,9 @@ func (m Model) key(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.confirm, m.quitAsked = nil, false
 			return m.propagateSize(), cmd
 		case kit.KeyNo.Is(msg):
+			cmd := m.confirm.onNo
 			m.confirm, m.quitAsked = nil, false
-			return m.propagateSize(), nil
+			return m.propagateSize(), cmd
 		}
 		return m, nil
 	case m.helpOpen:
@@ -795,6 +803,9 @@ func (m Model) backupResult(msg backupResultMsg) (Model, tea.Cmd) {
 	if !msg.restored {
 		return m, tea.Batch(cmd, m.reloadKeys())
 	}
+	// The restore question warned that unsaved config edits are lost: they
+	// were made against the file the restore replaced.
+	m.cfg = nil
 	// Restore overwrote metadata.age on disk. Without a reload the restored
 	// tags and notes stay invisible and the next Save writes the stale store
 	// over them.
@@ -811,6 +822,54 @@ func (m Model) backupResult(msg backupResultMsg) (Model, tea.Cmd) {
 		}
 	}
 	return m, tea.Batch(cmd, m.reloadKeys())
+}
+
+// configWrittenMsg carries the outcome of saveConfig back to the root.
+type configWrittenMsg struct {
+	cfg   *config.Config // the editor's config the save started from
+	saved *config.Config // the copy that was written
+	err   error
+	then  tea.Cmd
+}
+
+// saveConfig writes a copy of the editor's config: the screens keep reading
+// the original while the save runs, and Save sets Modified and Original on
+// what it writes. Keys wait until it is done, so the blocks both share do not
+// change meanwhile.
+func (m Model) saveConfig(msg saveConfigMsg) tea.Cmd {
+	if m.cfg == nil || !m.cfg.Modified {
+		return msg.then
+	}
+	cfg, dir, snap := m.cfg, storage.ConfigHistoryDir(m.vaultDir), *m.cfg
+	return runBusy("saving the config", func() tea.Msg {
+		return configWrittenMsg{cfg: cfg, saved: &snap, err: app.SaveConfig(&snap, dir, msg.overwrite), then: msg.then}
+	})
+}
+
+// configWritten reports a save and runs what waited for it. A file changed on
+// disk since it was loaded is written over only after the user says so; n
+// keeps the file and goes on without the edits.
+func (m Model) configWritten(msg configWrittenMsg) (Model, tea.Cmd) {
+	if msg.cfg != m.cfg {
+		return m, msg.then
+	}
+	switch {
+	case errors.Is(msg.err, config.ErrChangedOnDisk):
+		return m, askChoice("the config changed on disk since it was loaded: overwrite it with the editor's version?",
+			"overwrite", func() tea.Msg { return saveConfigMsg{then: msg.then, overwrite: true} },
+			"keep the file", msg.then)
+	case msg.err != nil && !errors.Is(msg.err, config.ErrPruneFailed):
+		return m.setStatus(statusError, "config not saved: "+msg.err.Error())
+	}
+	m.cfg.Modified, m.cfg.Original = msg.saved.Modified, msg.saved.Original
+	text, level := "config saved", statusSuccess
+	if msg.err != nil {
+		text = "config saved, but old config backups could not be removed: " +
+			strings.TrimPrefix(msg.err.Error(), config.ErrPruneFailed.Error()+": ")
+		level = statusNotice
+	}
+	m, cmd := m.setStatus(level, text)
+	return m, tea.Batch(cmd, m.reloadKeys(), msg.then)
 }
 
 // --- navigation ---
