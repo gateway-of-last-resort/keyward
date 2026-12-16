@@ -101,3 +101,43 @@ func TestInputView_WideTextFits(t *testing.T) {
 }
 
 func stripStyle(s string) string { return ansi.Strip(s) }
+
+// A password of wide characters is one echo character per rune, short or
+// long: textinput's own view would print two for each.
+func TestInputView_WidePasswordStaysInside(t *testing.T) {
+	for _, secret := range []string{"中", strings.Repeat("中", 10), strings.Repeat("🔑", 40)} {
+		ti := textinput.New()
+		ti.Prompt = ""
+		ti.EchoMode = textinput.EchoPassword
+		ti.EchoCharacter = '•'
+		ti.Focus()
+		ti.SetValue(secret)
+		n := len([]rune(secret))
+		for _, w := range []int{8, 30} {
+			got := InputView(ti, InputOffset(0, ti.Position(), n, w), w)
+			if lipgloss.Width(got) > w || strings.ContainsAny(stripStyle(got), "中🔑") {
+				t.Errorf("%d runes in %d cells: %q (%d cells)", n, w, got, lipgloss.Width(got))
+			}
+		}
+	}
+}
+
+// An emoji with a variation selector is two runes and two cells.
+func TestInputView_ClustersFit(t *testing.T) {
+	value := strings.Repeat("⚠️", 15) + "1️⃣"
+	ti := textinput.New()
+	ti.Prompt = ""
+	ti.Focus()
+	ti.SetValue(value)
+	n := len([]rune(value))
+	for _, w := range []int{6, 14, 31} {
+		off := 0
+		for pos := 0; pos <= n; pos++ {
+			ti.SetCursor(pos)
+			off = InputOffset(off, ti.Position(), n, w)
+			if got := InputView(ti, off, w); lipgloss.Width(got) > w {
+				t.Fatalf("w=%d pos=%d: %d cells: %q", w, pos, lipgloss.Width(got), got)
+			}
+		}
+	}
+}

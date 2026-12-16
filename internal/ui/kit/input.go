@@ -2,8 +2,10 @@ package kit
 
 import (
 	"strings"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/bubbles/textinput"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // InputOffset returns a hint for the first rune a single-line field w cells
@@ -29,44 +31,41 @@ func InputOffset(off, pos, n, w int) int {
 // InputView draws ti in a window w cells wide, starting near rune off (see
 // InputOffset), with "…" where text is cut on either side. textinput scrolls
 // on its own only when its Width is set before Update, which a field whose
-// window changes with the terminal cannot rely on. A password field shows only
-// its echo character, however long the value.
+// window changes with the terminal cannot rely on. It measures grapheme
+// clusters, as the terminal does: "⚠️" is two runes and two cells. A password
+// shows one echo character per rune, however long and whatever the runes.
 func InputView(ti textinput.Model, off, w int) string {
-	var runes []rune
-	switch ti.EchoMode {
-	case textinput.EchoNone:
+	value := ti.Value()
+	if ti.EchoMode == textinput.EchoNone || value == "" {
 		return ti.View()
-	case textinput.EchoPassword:
-		runes = []rune(strings.Repeat(string(ti.EchoCharacter), len([]rune(ti.Value()))))
-	default:
-		runes = []rune(ti.Value())
 	}
-	n := len(runes)
-	cells := make([]int, n)
+	cl := clusters(value, ti.EchoMode == textinput.EchoPassword, ti.EchoCharacter)
+	n := len(cl)
 	total := 0
-	for i, r := range runes {
-		cells[i] = Width(string(r))
-		total += cells[i]
+	for _, c := range cl {
+		total += c.cells
 	}
-	if total+1 <= w || w < 3 {
+	// textinput masks a password by the value's width, not its runes, so a
+	// password is always drawn here; plain text that fits is left to it.
+	if ti.EchoMode != textinput.EchoPassword && (total+1 <= w || w < 3) {
 		return ti.View()
 	}
 
-	// fits reports whether runes[a:b] fit with the cells around them: "…" on
-	// the left when a > 0, and on the right either "…" or the cursor's own
-	// cell after the last rune.
+	// fits reports whether cl[a:b] fit with the cells around them: "…" on the
+	// left when a > 0, and on the right either "…" or the cursor's own cell
+	// after the last cluster.
 	fits := func(a, b int) bool {
 		used := 1
 		if a > 0 {
 			used++
 		}
 		for i := a; i < b; i++ {
-			used += cells[i]
+			used += cl[i].cells
 		}
 		return used <= w
 	}
-	pos := min(ti.Position(), n)
-	a := min(max(off, 0), pos)
+	pos := clusterAt(cl, ti.Position())
+	a := min(clusterAt(cl, max(off, 0)), pos)
 	if a > 0 && pos == a {
 		a = max(pos-1, 0)
 	}
@@ -90,14 +89,13 @@ func InputView(ti textinput.Model, off, w int) string {
 		sb.WriteString(faintStyle.Render("…"))
 	}
 	for i := a; i < b; i++ {
-		ch := string(runes[i])
 		if i == pos && ti.Focused() {
 			c := ti.Cursor
-			c.SetChar(ch)
+			c.SetChar(cl[i].text)
 			sb.WriteString(c.View())
 			continue
 		}
-		sb.WriteString(ti.TextStyle.Render(ch))
+		sb.WriteString(ti.TextStyle.Render(cl[i].text))
 	}
 	switch {
 	case b < n:
@@ -110,4 +108,44 @@ func InputView(ti textinput.Model, off, w int) string {
 		sb.WriteString(" ")
 	}
 	return sb.String()
+}
+
+// cluster is one grapheme cluster of a field's value: its text, the cells it
+// takes, and the rune it starts at (textinput counts its cursor in runes).
+type cluster struct {
+	text  string
+	cells int
+	rune  int
+}
+
+func clusters(value string, masked bool, echo rune) []cluster {
+	var out []cluster
+	if masked {
+		for i := range []rune(value) {
+			out = append(out, cluster{text: string(echo), cells: Width(string(echo)), rune: i})
+		}
+		return out
+	}
+	r := 0
+	for value != "" {
+		c, cells := ansi.FirstGraphemeCluster(value, ansi.GraphemeWidth)
+		out = append(out, cluster{text: c, cells: cells, rune: r})
+		r += utf8.RuneCountInString(c)
+		value = value[len(c):]
+	}
+	return out
+}
+
+// clusterAt is the index of the cluster holding rune pos, or len(cl) past the
+// last one.
+func clusterAt(cl []cluster, pos int) int {
+	for i := len(cl) - 1; i >= 0; i-- {
+		if cl[i].rune <= pos {
+			if i == len(cl)-1 && pos > cl[i].rune && pos >= cl[i].rune+utf8.RuneCountInString(cl[i].text) {
+				return len(cl)
+			}
+			return i
+		}
+	}
+	return 0
 }
