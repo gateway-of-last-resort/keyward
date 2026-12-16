@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 
-	"filippo.io/age"
 	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
@@ -12,20 +11,8 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/gateway-of-last-resort/keyward/internal/app"
-	"github.com/gateway-of-last-resort/keyward/internal/storage"
 	"github.com/gateway-of-last-resort/keyward/internal/ui/kit"
 )
-
-// vaultReadyMsg is emitted after a successful master key init or unlock.
-type vaultReadyMsg struct {
-	identity age.Identity
-	store    storage.Store
-	setAside string // damaged metadata file moved out of the way, if any
-}
-
-// vaultErrMsg is emitted by setup/unlock commands on failure so the form
-// can show the error inline rather than in the status bar.
-type vaultErrMsg struct{ err error }
 
 // ── Setup screen (first run) ──────────────────────────────────────────────────
 

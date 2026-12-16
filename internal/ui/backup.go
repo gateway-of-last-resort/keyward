@@ -141,12 +141,6 @@ func backupSavedMsg(res storage.BackupResult) string {
 	return msg
 }
 
-type backupResultMsg struct {
-	msg      string
-	err      error
-	restored bool
-}
-
 func (m backupModel) view() string {
 	var sb strings.Builder
 

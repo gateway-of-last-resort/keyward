@@ -95,7 +95,11 @@ func (m Model) prompt() string {
 func (m Model) messageLines() []string {
 	var lines []string
 	if m.busy != "" {
-		lines = []string{" " + m.spinner.View() + "  " + kit.FitRight(m.busy+"…", max(m.innerWidth()-6, 1))}
+		// The style is taken now, not when the spinner was made, so it follows
+		// a theme switched since.
+		sp := m.spinner
+		sp.Style = spinnerStyle
+		lines = []string{" " + sp.View() + "  " + kit.FitRight(m.busy+"…", max(m.innerWidth()-6, 1))}
 	} else {
 		lines = m.statusLines()
 	}

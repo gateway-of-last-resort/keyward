@@ -54,8 +54,14 @@ func Mark(t Tone) string { return toneStyle[t].Render(toneIcon[t]) }
 // Toned renders s in the tone's colour.
 func Toned(t Tone, s string) string { return toneStyle[t].Render(s) }
 
-// SplitMin is the narrowest frame that shows a details pane next to a list.
+// SplitMin is the narrowest terminal that shows a details pane next to a list.
 const SplitMin = 140
+
+// WantsSplit reports whether a screen whose body is width cells wide shows a
+// details pane. width is what setSize gave the screen: the terminal less the
+// two columns of the frame's border. Every screen with a pane uses this, so
+// they all switch at the same terminal width.
+func WantsSplit(width int) bool { return width+2 >= SplitMin }
 
 // SplitWidths divides width between a list and its details pane, the " │ "
 // between them included.

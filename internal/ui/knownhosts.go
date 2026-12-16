@@ -28,14 +28,6 @@ func newKnownHostsModel(entries []knownhosts.Entry, sshDir, path string) knownHo
 	return knownHostsModel{entries: entries, sshDir: sshDir, path: path}
 }
 
-// khForgotMsg is emitted after an entry is removed from known_hosts, or when the
-// file changed underneath the screen (err is then ErrEntryChanged and the list
-// must be re-read so the user sees what is actually there).
-type khForgotMsg struct {
-	host string
-	err  error
-}
-
 // forgetHostCmd removes entry e from the known_hosts file.
 func forgetHostCmd(path string, e knownhosts.Entry) tea.Cmd {
 	host := khHostLabel(e)

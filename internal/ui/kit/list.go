@@ -2,6 +2,7 @@ package kit
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
@@ -99,12 +100,27 @@ func ListKeys() []key.Binding {
 
 // Row draws one list row width cells wide. The selected row gets the accent
 // bar and the selection fill across the whole row; the others get a blank
-// gutter of the same width, so the columns line up.
+// gutter of the same width, so the columns line up. body may hold styled
+// cells (a badge, faint text): the fill carries on after each of them.
 func Row(body string, width int, selected bool) string {
 	if !selected {
 		return "  " + body
 	}
-	return accentStyle.Render("▎") + selStyle.Render(PadStyled(" "+body, width-1))
+	return accentStyle.Render("▎") + selStyle.Render(keepFill(PadStyled(" "+body, width-1)))
+}
+
+// sgrReset is the sequence that ends a styled span; it also ends the fill
+// the row's style set around it.
+const sgrReset = "\x1b[0m"
+
+// keepFill restarts the selection style after every reset inside s, so a
+// styled cell does not leave the rest of the row without the fill.
+func keepFill(s string) string {
+	open, _, ok := strings.Cut(selStyle.Render("\x00"), "\x00")
+	if !ok || open == "" {
+		return s
+	}
+	return strings.ReplaceAll(s, sgrReset, sgrReset+open)
 }
 
 // Gutter is the two-cell left gutter of a form or menu row: the accent bar

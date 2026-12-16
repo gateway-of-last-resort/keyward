@@ -50,9 +50,6 @@ type settingsModel struct {
 // settingsPasswordChangedMsg is emitted on successful password change.
 type settingsPasswordChangedMsg struct{}
 
-// settingsSSHDirChangedMsg is emitted when the user saves a new SSH dir path.
-type settingsSSHDirChangedMsg struct{ sshDir string }
-
 func newSettingsModel(masterKeyPath, sshDir, vaultDir string) settingsModel {
 	old := textinput.New()
 	old.Placeholder = "current password"
@@ -417,16 +414,6 @@ func (m settingsModel) viewChangePass() string {
 		}
 	}
 	return sb.String()
-}
-
-// errorLines wraps a form error to width, cut to at most n lines.
-func errorLines(err error, width, n int) []string {
-	lines := kit.Wrap("✗  "+err.Error(), width)
-	if len(lines) > n {
-		lines = lines[:n]
-		lines[n-1] = kit.FitRight(lines[n-1]+"…", width)
-	}
-	return lines
 }
 
 // ── screen ───────────────────────────────────────────────────────────────────

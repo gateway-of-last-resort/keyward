@@ -378,3 +378,22 @@ func TestSectionAndBadges(t *testing.T) {
 		t.Errorf("Split = %q", got)
 	}
 }
+
+// A styled cell inside the selected row ends with a reset; the selection
+// fill must start again after it instead of stopping there.
+func TestRow_FillSurvivesStyledCells(t *testing.T) {
+	open, _, _ := strings.Cut(selStyle.Render("\x00"), "\x00")
+	if open == "" {
+		t.Skip("no colour profile under go test: the fill is not drawn at all")
+	}
+	row := Row("name  "+Faint("dim")+"  rest", 40, true)
+	if !strings.Contains(row, sgrReset+open) {
+		t.Errorf("no fill after the styled cell: %q", row)
+	}
+}
+
+func TestWantsSplit(t *testing.T) {
+	if WantsSplit(SplitMin-3) || !WantsSplit(SplitMin-2) {
+		t.Error("the pane appears at a terminal SplitMin wide, whose body is 2 narrower")
+	}
+}

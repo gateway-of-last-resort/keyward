@@ -715,11 +715,6 @@ func (m configModel) createConfig() (configModel, tea.Cmd) {
 	)
 }
 
-// configCreatedMsg hands a config created from the editor to the root model.
-// The editor is rebuilt from the root's cfg on every visit, so without it the
-// new config and any unsaved edits would be lost on the next tab switch.
-type configCreatedMsg struct{ cfg *config.Config }
-
 // blockRows is the number of host rows that fit under the file header (three
 // rows) and the pane header (two), less one while the add-host input is open.
 func (m configModel) blockRows() int {

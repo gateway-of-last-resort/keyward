@@ -211,14 +211,6 @@ func (m keyListModel) inputLine(int) string {
 func (m keyListModel) importWidth() int { return max(m.width-57, 20) }
 func (m keyListModel) searchWidth() int { return max(m.width-5, 20) }
 
-// filterNote is the line that shows a filter in effect, with the head of the
-// query cut so the line fits a message area width wide.
-func filterNote(query string, width int) string {
-	const hint = "   (/ to edit · esc clear)"
-	room := width - 1 - len("filter: ") - len([]rune(hint))
-	return dimStyle.Render("filter: " + kit.FitLeft(query, max(room, 8)) + hint)
-}
-
 // syncScroll stores the scroll window for the current cursor.
 func (m keyListModel) syncScroll() keyListModel {
 	m.offset = scrollOffset(m.offset, m.cursor, m.listRows(), len(m.visible()))
