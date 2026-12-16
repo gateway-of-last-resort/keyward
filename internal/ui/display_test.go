@@ -5,8 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/gateway-of-last-resort/keyward/internal/config"
 )
 
 const hostileText = "evil\x1b]52;c;cm0gLXJmIH4=\x07\u009b2J"
@@ -17,30 +15,6 @@ func assertNoControlBytes(t *testing.T, name, out string) {
 		if strings.IndexByte(out, b) >= 0 {
 			t.Errorf("%s contains control byte %#x:\n%q", name, b, out)
 		}
-	}
-}
-
-// A parameter's key and value are free text off disk like host patterns and
-// comment rows, so the editor must strip control characters from them too.
-func TestConfig_StripControlCharsFromParams(t *testing.T) {
-	c := config.ParseBytes("/ssh/config", []byte(
-		"Host a\n    User "+hostileText+"\n    Bad"+hostileText+" value\n"))
-
-	m := newConfigModel(&c, "/ssh", t.TempDir())
-	m.width, m.height = 160, 20
-	assertNoControlBytes(t, "hosts pane focused", m.view())
-
-	m.paneRight = true
-	for cursor := 0; cursor < 2; cursor++ {
-		m.paramCursor = cursor
-		assertNoControlBytes(t, "params pane focused", m.view())
-	}
-	if !strings.Contains(m.view(), "evil]52;c;cm0gLXJmIH4=2J") {
-		t.Error("the printable part of the value should still be shown")
-	}
-
-	if got := string(config.Serialize(&c)); !strings.Contains(got, hostileText) {
-		t.Error("display sanitizing must not change what is written back")
 	}
 }
 

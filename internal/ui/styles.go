@@ -75,21 +75,14 @@ var (
 	notePromptDimStyle   lipgloss.Style
 
 	// config editor
-	paneHeaderStyle lipgloss.Style
-	// paneHeaderDimStyle keeps the underline on the unfocused pane so both
-	// headers always carry their rule.
-	paneHeaderDimStyle lipgloss.Style
-	activeBlockStyle   lipgloss.Style
 	// nameStyle is the bright default for host names and parameter values.
-	nameStyle        lipgloss.Style
-	activeParamStyle lipgloss.Style
+	nameStyle lipgloss.Style
 	// editingParamStyle marks the key while its value is being edited in place:
 	// accent text, no fill (the accent bar carries the selection).
 	editingParamStyle lipgloss.Style
 	// commentedStyle tones commented-out config lines down without hiding them.
 	commentedStyle lipgloss.Style
 	paramKeyStyle  lipgloss.Style
-	unsavedStyle   lipgloss.Style
 )
 
 func buildStyles() {
@@ -147,17 +140,10 @@ func buildStyles() {
 	notePromptStyle = plain().Foreground(th.Accent)
 	notePromptDimStyle = plain().Foreground(th.Faint)
 
-	paneHeaderStyle = plain().Bold(true).Foreground(th.Text).
-		BorderStyle(lipgloss.NormalBorder()).BorderBottom(true).BorderForeground(th.Border)
-	paneHeaderDimStyle = plain().Foreground(th.Faint).
-		BorderStyle(lipgloss.NormalBorder()).BorderBottom(true).BorderForeground(th.Border)
-	activeBlockStyle = plain().Background(th.SelBg).Foreground(th.Accent).Bold(true)
 	nameStyle = plain().Foreground(th.Text)
-	activeParamStyle = plain().Background(th.SelBg).Foreground(th.Text)
 	editingParamStyle = plain().Foreground(th.Accent)
 	commentedStyle = plain().Foreground(th.Comment)
 	paramKeyStyle = plain().Foreground(th.Label)
-	unsavedStyle = plain().Foreground(th.Warning).Bold(true)
 }
 
 // badgeTextWidth is the padded rune width shared by every status badge so the
