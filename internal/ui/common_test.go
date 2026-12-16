@@ -2,11 +2,13 @@ package ui
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/gateway-of-last-resort/keyward/internal/app"
 	"github.com/gateway-of-last-resort/keyward/internal/keys"
+	"github.com/gateway-of-last-resort/keyward/internal/ui/kit"
 )
 
 // The delete question names every file that goes, an unrecognised private
@@ -134,5 +136,19 @@ func TestAgentField(t *testing.T) {
 				t.Errorf("agentMissing = %q, want %q", agentMissing(tc.agent), tc.msg)
 			}
 		})
+	}
+}
+
+// A form error too long for its lines keeps its cause: the middle goes.
+func TestErrorLines_KeepTheCause(t *testing.T) {
+	err := fmt.Errorf("stat /%s: no such file or directory", strings.Repeat("long/path/", 30))
+	lines := errorLines(err, 70, 3)
+	if len(lines) > 3 || !strings.HasSuffix(lines[len(lines)-1], "no such file or directory") {
+		t.Fatalf("lines = %q", lines)
+	}
+	for _, l := range lines {
+		if kit.Width(l) > 70 {
+			t.Errorf("line %q is %d cells", l, kit.Width(l))
+		}
 	}
 }

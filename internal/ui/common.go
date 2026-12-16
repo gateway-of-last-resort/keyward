@@ -25,9 +25,14 @@ func filterNote(query string, width int) string {
 	return dimStyle.Render("filter: " + kit.FitLeft(query, max(room, 8)) + hint)
 }
 
-// errorLines wraps a form error to width, cut to at most n lines.
+// errorLines wraps a form error to width in at most n lines. Too long, it
+// loses its middle (usually a long path) so the cause at the end still shows.
 func errorLines(err error, width, n int) []string {
-	lines := kit.Wrap("✗  "+err.Error(), width)
+	text := "✗  " + kit.StripControl(err.Error())
+	lines := kit.Wrap(text, width)
+	for total, cut := kit.Width(text), 8; len(lines) > n && cut < total; cut += 8 {
+		lines = kit.Wrap(kit.FitMiddle(text, total-cut), width)
+	}
 	if len(lines) > n {
 		lines = lines[:n]
 		lines[n-1] = kit.FitRight(lines[n-1]+"…", width)
