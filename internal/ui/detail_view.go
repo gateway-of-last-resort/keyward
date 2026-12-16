@@ -143,7 +143,7 @@ func (m keyDetailModel) metadataRows() []string {
 		return nil
 	}
 	var tags, note []string
-	rotated := "-"
+	rotated := kit.Dash("")
 	if m.meta != nil {
 		for _, t := range m.meta.Tags {
 			tags = append(tags, kit.StripControl(t))
@@ -159,7 +159,7 @@ func (m keyDetailModel) metadataRows() []string {
 	}
 	list := func(label string, items []string, sep string) detailField {
 		if len(items) == 0 {
-			return detailField{label, "none", dimStyle}
+			return detailField{label, kit.None(""), dimStyle}
 		}
 		return detailField{label, strings.Join(items, sep), detailValueStyle}
 	}
@@ -178,7 +178,7 @@ var detailTones = map[audit.Severity]kit.Tone{
 func (m keyDetailModel) findingRows() []string {
 	lines := []string{"", kit.Section("Findings", m.width)}
 	if len(m.findings) == 0 {
-		return append(lines, " "+dimStyle.Render("none"))
+		return append(lines, " "+dimStyle.Render(kit.None("")))
 	}
 	const indent = kit.BadgeWidth + 1
 	const fixLabel = "fix  "

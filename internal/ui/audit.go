@@ -71,7 +71,7 @@ func auditTone(s audit.Severity) kit.Tone {
 // that is about no file (a missing ssh-agent).
 func findingName(path string) string {
 	if path == "" {
-		return "-"
+		return kit.Dash("")
 	}
 	return kit.StripControl(filepath.Base(path))
 }

@@ -305,7 +305,7 @@ func (m keyListModel) paneLines(k keys.Key, width int) []string {
 	}
 	orNone := func(label, value string) {
 		if value == "" {
-			add(label, "none", faint)
+			add(label, kit.None(""), faint)
 			return
 		}
 		add(label, value, text)
@@ -356,7 +356,7 @@ func (m keyListModel) paneLines(k keys.Key, width int) []string {
 		}
 	}
 	if len(findings) == 0 {
-		lines = append(lines, " "+faint("none"))
+		lines = append(lines, " "+faint(kit.None("")))
 	}
 	if m.height > 0 && len(lines) > m.height {
 		lines = append(lines[:m.height-1], " "+faint("… enter shows the rest"))

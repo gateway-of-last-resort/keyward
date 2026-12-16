@@ -38,7 +38,7 @@ func newImportModel(sshDir string) importModel {
 		kit.TextField(importPath, "Private key", "path to the private key file", ""),
 		kit.ToggleField(importOverwrite, "Overwrite", "replace the key already there", false),
 		kit.InfoField("gap", "", ""),
-		kit.InfoField(importTarget, "will copy to", "-"),
+		kit.InfoField(importTarget, "will copy to", kit.Dash("")),
 		kit.Button(importSubmit, "Import key"),
 	)
 	return importModel{sshDir: sshDir, form: form.Show(importOverwrite, false)}
@@ -54,7 +54,7 @@ func (m importModel) edited() importModel {
 		m.form = m.form.SetOn(importOverwrite, false).Show(importOverwrite, false)
 		m.conflict = false
 	}
-	target := "-"
+	target := kit.Dash("")
 	if p := strings.TrimSpace(m.form.Value(importPath)); p != "" {
 		target = kit.DisplayPath(filepath.Join(m.sshDir, filepath.Base(keys.ExpandTilde(p))))
 	}

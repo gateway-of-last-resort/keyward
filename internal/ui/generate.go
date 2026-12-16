@@ -80,7 +80,7 @@ func (m generateModel) dir() (string, error) {
 
 // preview shows the two files the form will write.
 func (m generateModel) preview() generateModel {
-	target := "-"
+	target := kit.Dash("")
 	name := strings.TrimSpace(m.form.Value(genName))
 	if dir, err := m.dir(); err == nil && name != "" {
 		path := kit.DisplayPath(filepath.Join(dir, name))
