@@ -83,6 +83,12 @@ func pushLayer(s screen) tea.Cmd { return func() tea.Msg { return pushMsg{s} } }
 
 func popLayer() tea.Cmd { return func() tea.Msg { return popMsg{} } }
 
+// openKeyMsg asks the root to show a key's details on the SSH Keys tab, in
+// place of whatever was open there: another tab saying "show me that key".
+type openKeyMsg struct{ key keys.Key }
+
+func openKey(k keys.Key) tea.Cmd { return func() tea.Msg { return openKeyMsg{k} } }
+
 // confirmMsg asks the root to put a question to the user: y runs onYes,
 // n or esc drops it, any other key does nothing.
 type confirmMsg struct {

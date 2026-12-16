@@ -485,6 +485,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case popMsg:
 		return m.pop(m.active), nil
 
+	case openKeyMsg:
+		m, cmd := m.navigate(navigateMsg{to: ScreenKeys})
+		m.layers = maps.Clone(m.layers)
+		delete(m.layers, ScreenKeys)
+		return m.push(ScreenKeys, newKeyDetailModel(msg.key, nil, nil, false)), cmd
+
 	case quitMsg:
 		return m.quit()
 

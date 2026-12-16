@@ -111,7 +111,7 @@ func applyUI(m Model, cmd tea.Cmd) Model {
 		return m
 	}
 	switch msg.(type) {
-	case navigateMsg, pushMsg, popMsg, confirmMsg, statusMsg, errMsg:
+	case navigateMsg, pushMsg, popMsg, openKeyMsg, confirmMsg, statusMsg, errMsg:
 		next, c := m.Update(msg)
 		return applyUI(next.(Model), c)
 	}

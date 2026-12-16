@@ -344,3 +344,19 @@ func TestHeader_SummaryRoom(t *testing.T) {
 	}
 	stubSummary = ""
 }
+
+// Another tab opening a key ("enter" on an audit finding) lands on SSH Keys
+// with that key's details alone, not stacked on details already open there.
+func TestOpenKey_ReplacesKeysLayers(t *testing.T) {
+	ks := keyFixture()
+	m := Model{active: ScreenKeys, keys: ks, width: 100, height: 30}
+	m = m.push(ScreenKeys, newKeyDetailModel(ks[0], nil, nil, false))
+	m, _ = m.navigate(navigateMsg{to: ScreenAudit})
+	m = applyUI(m, openKey(ks[1]))
+	if m.active != ScreenKeys || len(m.layers[ScreenKeys]) != 1 {
+		t.Fatalf("active = %v, %d layers on SSH Keys, want the one details layer", m.active, len(m.layers[ScreenKeys]))
+	}
+	if d := topIs[keyDetailModel](t, m); d.key.IdentityPath() != ks[1].IdentityPath() {
+		t.Errorf("details show %s, want %s", d.key.IdentityPath(), ks[1].IdentityPath())
+	}
+}
