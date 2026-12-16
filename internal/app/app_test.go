@@ -418,6 +418,28 @@ func TestCreateConfig_NeverReplacesAFile(t *testing.T) {
 			t.Fatalf("existing config changed to %q", got)
 		}
 	})
+	t.Run("symlink to nothing", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("symlinks need privileges on Windows")
+		}
+		dir := t.TempDir()
+		target := filepath.Join(dir, "dotfiles", "ssh_config")
+		if err := os.Mkdir(filepath.Dir(target), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("dotfiles/ssh_config", filepath.Join(dir, "config")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := CreateConfig(dir); err != nil {
+			t.Fatalf("CreateConfig through a dangling link: %v", err)
+		}
+		if fi, err := os.Lstat(filepath.Join(dir, "config")); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+			t.Fatalf("the link must stay a link: %v", err)
+		}
+		if _, err := os.Stat(target); err != nil {
+			t.Fatalf("the link's target must now exist: %v", err)
+		}
+	})
 	t.Run("none yet", func(t *testing.T) {
 		dir := filepath.Join(t.TempDir(), ".ssh")
 		c, err := CreateConfig(dir)

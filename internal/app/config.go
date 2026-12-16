@@ -1,6 +1,9 @@
 package app
 
 import (
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sync"
@@ -18,15 +21,19 @@ func CreateConfig(sshDir string) (*config.Config, error) {
 	if err := os.MkdirAll(sshDir, 0700); err != nil {
 		return nil, err
 	}
+	target, err := danglingTarget(path)
+	if err != nil {
+		return nil, err
+	}
 	// O_EXCL instead of fsutil.WriteAtomic: a rename would replace the file.
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	f, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return nil, err
 	}
 	if err := f.Close(); err != nil {
 		return nil, err
 	}
-	if err := fsutil.SyncDir(sshDir); err != nil {
+	if err := fsutil.SyncDir(filepath.Dir(target)); err != nil {
 		return nil, err
 	}
 	c, err := config.ParseFile(path)
@@ -34,6 +41,30 @@ func CreateConfig(sshDir string) (*config.Config, error) {
 		return nil, err
 	}
 	return &c, nil
+}
+
+// danglingTarget follows path while it is a symlink to nothing (a config kept
+// with dotfiles that are not there yet) and returns the file to create, so the
+// link stays and its target appears. Anything else is path itself.
+func danglingTarget(path string) (string, error) {
+	for range 16 {
+		fi, err := os.Lstat(path)
+		if err != nil || fi.Mode()&os.ModeSymlink == 0 {
+			return path, nil
+		}
+		if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+			return path, nil
+		}
+		dest, err := os.Readlink(path)
+		if err != nil {
+			return "", err
+		}
+		if !filepath.IsAbs(dest) {
+			dest = filepath.Join(filepath.Dir(path), dest)
+		}
+		path = dest
+	}
+	return "", fmt.Errorf("%s: too many symlinks", path)
 }
 
 // SaveConfig writes cfg, keeping a history copy in historyDir. Unless
