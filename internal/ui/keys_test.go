@@ -66,7 +66,7 @@ func TestUnparseableKey_AuditFindingsReachTheUI(t *testing.T) {
 		t.Errorf("list severity = %q, want WARNING (findings did not reach the UI)", list.items[0].severity)
 	}
 
-	detail := newKeyDetailModel(ks[0], report.Results, nil, false)
+	detail := newKeyDetailModel(ks[0], report.Results, nil)
 	if len(detail.findings) == 0 {
 		t.Error("detail screen shows no findings")
 	}
@@ -501,7 +501,7 @@ func TestKeys_KeysWithoutUsablePrivateKeyAreNamed(t *testing.T) {
 				t.Errorf("search by name matched %d rows, want 1", got)
 			}
 
-			detail := newKeyDetailModel(tt.key, nil, nil, false)
+			detail := newKeyDetailModel(tt.key, nil, nil)
 			detail.width, detail.height = 120, 30
 			out := detail.view()
 			// Assert on the heading line alone: the path fields further down also
@@ -537,7 +537,7 @@ func TestKeys_StripControlCharsFromDiskStrings(t *testing.T) {
 		key.Fingerprint: {Fingerprint: key.Fingerprint, Note: hostile},
 	}}
 
-	detail := newKeyDetailModel(key, results, nil, false)
+	detail := newKeyDetailModel(key, results, nil)
 	detail.width, detail.height = 160, 40
 
 	for name, out := range map[string]string{"list": keyTab(d, 160, 40).view(), "detail": detail.view()} {

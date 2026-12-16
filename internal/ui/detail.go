@@ -28,7 +28,7 @@ type keyDetailModel struct {
 }
 
 // The agent state comes with refresh, so the last argument is not read.
-func newKeyDetailModel(k keys.Key, results []audit.AuditResult, store *storage.Store, _ bool) keyDetailModel {
+func newKeyDetailModel(k keys.Key, results []audit.AuditResult, store *storage.Store) keyDetailModel {
 	var findings []audit.AuditResult
 	for _, r := range results {
 		// Match on the key's identity (private path, or public path for a
@@ -211,7 +211,7 @@ func (m keyDetailModel) refresh(d *appData) screen {
 		if k.IdentityPath() != path {
 			continue
 		}
-		fresh := newKeyDetailModel(k, d.report.Results, d.store, false)
+		fresh := newKeyDetailModel(k, d.report.Results, d.store)
 		m.key, m.findings, m.meta = k, fresh.findings, fresh.meta
 		m.hosts, m.known = hostsField(d, k)
 		break

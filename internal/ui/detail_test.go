@@ -148,7 +148,7 @@ func usableDetail(k keys.Key) keyDetailModel {
 // detailWith is the details of k as the root would open them.
 func detailWith(k keys.Key, agent app.Agent, clip app.ClipboardKind) keyDetailModel {
 	d := &appData{keys: []keys.Key{k}, agent: agent, clip: clip}
-	return newKeyDetailModel(k, nil, nil, false).refresh(d).(keyDetailModel)
+	return newKeyDetailModel(k, nil, nil).refresh(d).(keyDetailModel)
 }
 
 // openedBy is the layer cmd asks the root to push, or nil.
@@ -255,7 +255,7 @@ func TestKeyMetaUpdated_MatchesByIdentity(t *testing.T) {
 
 	st := storage.Store{Keys: map[string]storage.KeyMetadata{}}
 	m := Model{active: ScreenKeys, keys: []keys.Key{first, second}, store: &st, sshDir: "/ssh"}
-	m = m.push(ScreenKeys, newKeyDetailModel(second, nil, nil, false))
+	m = m.push(ScreenKeys, newKeyDetailModel(second, nil, nil))
 
 	next, _ := m.Update(keyMetaUpdatedMsg{key: second, tags: []string{"work"}, note: "n"})
 	m = next.(Model)
@@ -530,7 +530,7 @@ func TestDetail_HostsUnknownWithoutAReadableConfig(t *testing.T) {
 	key := usableKey
 	key.PrivateKeyPath = "/ssh/id_ed25519"
 	d := &appData{keys: []keys.Key{key}, cfgErr: errors.New("permission denied")}
-	m := newKeyDetailModel(key, nil, nil, false).refresh(d).(keyDetailModel)
+	m := newKeyDetailModel(key, nil, nil).refresh(d).(keyDetailModel)
 	if got := detailValue(m.setSize(100, 40).(keyDetailModel).view(), "Hosts"); got != "-" {
 		t.Errorf("Hosts = %q, want -", got)
 	}

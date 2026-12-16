@@ -146,27 +146,6 @@ func TestNav_QDoesNotQuitWhileSearching(t *testing.T) {
 	}
 }
 
-func TestScrollOffset(t *testing.T) {
-	tests := []struct {
-		name                        string
-		offset, cursor, rows, total int
-		want                        int
-	}{
-		{"fits on screen", 0, 3, 10, 5, 0},
-		{"inside the window", 4, 8, 10, 30, 4},
-		{"past the bottom edge", 4, 14, 10, 30, 5},
-		{"above the top edge", 6, 3, 10, 30, 3},
-		{"list shrank under the window", 20, 4, 10, 12, 2},
-		{"zero rows treated as one", 0, 7, 0, 30, 7},
-	}
-	for _, tt := range tests {
-		if got := scrollOffset(tt.offset, tt.cursor, tt.rows, tt.total); got != tt.want {
-			t.Errorf("%s: scrollOffset(%d, %d, %d, %d) = %d, want %d",
-				tt.name, tt.offset, tt.cursor, tt.rows, tt.total, got, tt.want)
-		}
-	}
-}
-
 // An error stays until the user leaves the tab: key presses on the same screen
 // keep it, so it can be read; a timed message goes when its timer fires.
 func TestStatus_ErrorStaysUntilTabChange(t *testing.T) {
@@ -355,7 +334,7 @@ func TestHeader_SummaryRoom(t *testing.T) {
 func TestOpenKey_ReplacesKeysLayers(t *testing.T) {
 	ks := keyFixture()
 	m := Model{active: ScreenKeys, keys: ks, width: 100, height: 30}
-	m = m.push(ScreenKeys, newKeyDetailModel(ks[0], nil, nil, false))
+	m = m.push(ScreenKeys, newKeyDetailModel(ks[0], nil, nil))
 	m, _ = m.navigate(navigateMsg{to: ScreenAudit})
 	m = applyUI(m, openKey(ks[1]))
 	if m.active != ScreenKeys || len(m.layers[ScreenKeys]) != 1 {

@@ -66,7 +66,7 @@ func TestDetail_HostsLine(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m := Model{cfg: &cfg, keys: []keys.Key{tt.key}}
-			d := newKeyDetailModel(tt.key, nil, nil, false).refresh(m.data()).(keyDetailModel)
+			d := newKeyDetailModel(tt.key, nil, nil).refresh(m.data()).(keyDetailModel)
 			d = d.setSize(120, 40).(keyDetailModel)
 			var line string
 			for _, l := range strings.Split(d.view(), "\n") {

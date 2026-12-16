@@ -199,7 +199,7 @@ func (m keyListModel) unfiltered(was string) keyListModel {
 func (m keyListModel) act(km tea.KeyMsg, k keys.Key) tea.Cmd {
 	switch {
 	case kit.KeyOpen.Is(km):
-		return pushLayer(newKeyDetailModel(k, nil, nil, false))
+		return pushLayer(newKeyDetailModel(k, nil, nil))
 	case kit.KeyCopy.Is(km):
 		if why := m.copyBlock(k); why != "" {
 			return showStatus(statusNotice, why)

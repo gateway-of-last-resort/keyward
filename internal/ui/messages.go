@@ -41,6 +41,6 @@ type vaultReadyMsg struct {
 	setAside string // damaged metadata file moved out of the way, if any
 }
 
-// vaultErrMsg is emitted by setup/unlock commands on failure so the form
-// can show the error inline rather than in the status bar.
+// vaultErrMsg is a failed setup, unlock or password change. The form takes
+// it back: under the field the error names, else in the message area.
 type vaultErrMsg struct{ err error }

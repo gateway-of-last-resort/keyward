@@ -181,8 +181,6 @@ func (m Model) hintsBar() []string {
 	return []string{rule, style.Render(kit.FitRight(" "+line, w))}
 }
 
-// helpView lists every key of the screen on top, then the ones that work
-// everywhere.
 // movement are the help keys of the list and scroll keys every tab has; the
 // help lists them once, under Everywhere, not again for each screen.
 var movement = map[string]bool{}
@@ -194,6 +192,8 @@ func init() {
 	}
 }
 
+// helpView lists every key of the screen on top, then the ones that work
+// everywhere.
 func (m Model) helpView() []string {
 	top := m.top()
 	keys := top.bindings()
