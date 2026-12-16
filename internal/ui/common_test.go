@@ -157,17 +157,39 @@ func TestErrorLines_KeepTheCause(t *testing.T) {
 func TestHostsField(t *testing.T) {
 	k := keys.Key{PrivateKeyPath: "/h/.ssh/id_x", PublicKeyPath: "/h/.ssh/id_x.pub"}
 	cfg := config.ParseBytes("/h/.ssh/config", []byte("Host a\n    IdentityFile /h/.ssh/id_x\n"))
+	def := keys.Key{PrivateKeyPath: "/h/.ssh/id_ed25519", PublicKeyPath: "/h/.ssh/id_ed25519.pub"}
 	for _, tc := range []struct {
-		name string
-		d    appData
-		want string
+		name  string
+		d     appData
+		k     keys.Key
+		want  string
+		known bool
 	}{
-		{"used", appData{cfg: &cfg}, "a"},
-		{"no config", appData{}, "none"},
-		{"unreadable config", appData{cfgErr: errors.New("permission denied")}, "-"},
+		{"used", appData{cfg: &cfg}, k, "a", true},
+		{"no config", appData{}, k, "none", false},
+		{"unreadable config", appData{cfgErr: errors.New("permission denied")}, k, "-", false},
+		{"default key", appData{cfg: &cfg}, def, "default key: ssh offers it to hosts without IdentityFile", false},
 	} {
-		if got := hostsField(&tc.d, k); got != tc.want {
-			t.Errorf("%s: hostsField = %q, want %q", tc.name, got, tc.want)
+		if got, known := hostsField(&tc.d, tc.k); got != tc.want || known != tc.known {
+			t.Errorf("%s: hostsField = %q, %v; want %q, %v", tc.name, got, known, tc.want, tc.known)
+		}
+	}
+}
+
+func TestAlgoName(t *testing.T) {
+	for in, want := range map[string]string{
+		"ssh-ed25519":                         "ed25519",
+		"ssh-rsa":                             "rsa",
+		"ssh-dss":                             "dsa",
+		"ecdsa-sha2-nistp521":                 "ecdsa",
+		"sk-ssh-ed25519@openssh.com":          "ed25519-sk",
+		"sk-ecdsa-sha2-nistp256@openssh.com":  "ecdsa-sk",
+		"ssh-ed25519-cert-v01@openssh.com":    "ed25519-cert",
+		"sk-ssh-ed25519-cert-v01@openssh.com": "ed25519-sk-cert",
+		"":                                    "",
+	} {
+		if got := algoName(in); got != want {
+			t.Errorf("algoName(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

@@ -604,23 +604,6 @@ func TestKeys_NoFooterWhenEverythingShows(t *testing.T) {
 	}
 }
 
-func TestKeys_AlgorithmNames(t *testing.T) {
-	for in, want := range map[string]string{
-		"ssh-ed25519":                        "ed25519",
-		"ssh-rsa":                            "rsa",
-		"ssh-dss":                            "dss",
-		"ecdsa-sha2-nistp521":                "ecdsa",
-		"sk-ssh-ed25519@openssh.com":         "sk-ed25519",
-		"sk-ecdsa-sha2-nistp256@openssh.com": "sk-ecdsa",
-		"ssh-ed25519-cert-v01@openssh.com":   "ed25519-cert",
-		"":                                   "",
-	} {
-		if got := keyAlgoName(in); got != want {
-			t.Errorf("keyAlgoName(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
 // keysStepData gives the crowded model what the key tab can show: an agent with
 // half the keys loaded and long metadata.
 func keysStepData(_ *testing.T, m Model) Model {

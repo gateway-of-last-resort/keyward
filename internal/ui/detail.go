@@ -21,6 +21,7 @@ type keyDetailModel struct {
 	findings []audit.AuditResult
 	meta     *storage.KeyMetadata
 	hosts    string // the Hosts row, as hostsField words it
+	known    bool   // hosts names hosts, not a note
 	canAdd   bool   // the key can be loaded into the ssh-agent
 	agent    app.Agent
 	clip     app.ClipboardKind
@@ -48,27 +49,9 @@ func newKeyDetailModel(k keys.Key, results []audit.AuditResult, store *storage.S
 
 // Each *Blocked method says why an action is not offered, or "" when it is.
 
-func (m keyDetailModel) copyBlocked() string {
-	switch {
-	case m.key.PublicKeyPath == "":
-		return "there is no public key to copy"
-	case m.clip == app.ClipboardNone:
-		return app.ErrNoClipboard.Error()
-	}
-	return ""
-}
+func (m keyDetailModel) copyBlocked() string { return whyNoCopy(m.key, m.clip) }
 
-func (m keyDetailModel) agentBlocked() string {
-	switch {
-	case m.canAdd:
-		return ""
-	case !m.agent.Available:
-		return agentMissing(m.agent)
-	case m.key.PrivateKeyPath == "" || m.key.Fingerprint == "":
-		return "no usable private key to add to the ssh-agent"
-	}
-	return "already in the ssh-agent"
-}
+func (m keyDetailModel) agentBlocked() string { return whyNoAgent(m.agent, m.key, m.canAdd) }
 
 func (m keyDetailModel) rotateBlocked() string {
 	switch {
@@ -203,7 +186,7 @@ func (m keyDetailModel) actions() []key.Binding {
 	}
 	offer(m.copyBlocked(), kit.KeyCopy.Bind("copy pubkey"))
 	offer(m.editBlocked(), kit.KeyEdit.Bind("edit"))
-	offer(m.agentBlocked(), kit.KeyAgent.Bind("agent"))
+	offer(m.agentBlocked(), kit.KeyAgent.Bind("add to agent"))
 	offer(m.rotateBlocked(), kit.KeyAct.Bind("rotate"))
 	return append(out, kit.KeyDelete.Bind("delete"), kit.KeyBack.Bind("back"))
 }
@@ -230,7 +213,7 @@ func (m keyDetailModel) refresh(d *appData) screen {
 		}
 		fresh := newKeyDetailModel(k, d.report.Results, d.store, false)
 		m.key, m.findings, m.meta = k, fresh.findings, fresh.meta
-		m.hosts = hostsField(d, k)
+		m.hosts, m.known = hostsField(d, k)
 		break
 	}
 	m.canAdd = canAddToAgent(d, m.key)

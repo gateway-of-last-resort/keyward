@@ -229,7 +229,7 @@ func TestDetail_AgentAndRotateRequireUsablePrivateKey(t *testing.T) {
 			if _, got := openedBy(cmd).(agentForm); got != tt.allowed {
 				t.Errorf("A: opened the form = %v, want %v", got, tt.allowed)
 			}
-			if got := strings.Contains(hints, "A agent"); got != tt.allowed {
+			if got := strings.Contains(hints, "A add to agent"); got != tt.allowed {
 				t.Errorf("hint offers the agent = %v, want %v", got, tt.allowed)
 			}
 
@@ -425,7 +425,7 @@ func TestDetail_UnknownValues(t *testing.T) {
 				Algorithm: "ssh-ed25519-cert-v01@openssh.com", Fingerprint: "SHA256:c",
 			},
 			want: map[string]string{
-				"Algorithm": "ed25519 certificate", "Bit size": "-", "Passphrase": "-",
+				"Algorithm": "ed25519-cert", "Bit size": "-", "Passphrase": "-",
 				"Private path": "-", "Tags": "none", "Last rotated": "-",
 			},
 			mark: "(certificate)",
@@ -455,7 +455,7 @@ func TestDetail_WithoutAgentOrClipboard(t *testing.T) {
 	d = d.setSize(78, 30).(keyDetailModel)
 
 	hints := hintsOf(d.bindings())
-	if strings.Contains(hints, "A agent") || strings.Contains(hints, "c copy") {
+	if strings.Contains(hints, "A add to agent") || strings.Contains(hints, "c copy") {
 		t.Errorf("hints offer what cannot be done: %q", hints)
 	}
 	if got := detailValue(d.view(), "ssh-agent"); got != "not available ("+note+")" {

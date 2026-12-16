@@ -45,7 +45,7 @@ const (
 // genAlgorithms is in the order of the Algorithm field's choices.
 var genAlgorithms = []keys.Algorithm{keys.AlgorithmEd25519, keys.AlgorithmRSA}
 
-func genDefaultName(a keys.Algorithm) string { return "id_" + keyAlgoName(string(a)) }
+func genDefaultName(a keys.Algorithm) string { return "id_" + algoName(string(a)) }
 
 func newGenerateModel(sshDir string) generateModel {
 	form := kit.NewForm("New key",

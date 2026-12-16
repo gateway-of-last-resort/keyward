@@ -33,13 +33,34 @@ func errorLines(err error, width, n int) []string {
 }
 
 // hostsField is a key's Hosts row, alike in the key list's panel and in the
-// details: the hosts that use it, "none", or "-" when the config exists but
-// cannot be read, so which hosts use the key is unknown.
-func hostsField(d *appData, k keys.Key) string {
-	if d.cfgErr != nil {
-		return kit.Dash("")
+// details: the hosts that use it (known is true), or else a faint note: "-"
+// while the config cannot be read, the default-key note for a key ssh offers
+// on its own, "none" otherwise.
+func hostsField(d *appData, k keys.Key) (text string, known bool) {
+	hosts := kit.StripControl(strings.Join(keyHosts(d.cfg, k), ", "))
+	switch {
+	case d.cfgErr != nil:
+		return kit.Dash(""), false
+	case hosts != "":
+		return hosts, true
+	case !k.IsPublicOnly && keys.IsDefaultIdentity(k.IdentityPath()):
+		return "default key: ssh offers it to hosts without IdentityFile", false
 	}
-	return kit.None(kit.StripControl(strings.Join(keyHosts(d.cfg, k), ", ")))
+	return kit.None(""), false
+}
+
+// agentRows is the ssh-agent row as label/value lines labelW and valueW wide,
+// alike in the key list's panel and in the details. The value comes styled, so
+// lipgloss wraps it rather than kit.Wrap.
+func agentRows(a app.Agent, fingerprint string, labelW, valueW int) []string {
+	value := detailValueStyle.Width(valueW).Render(agentField(a, fingerprint))
+	var out []string
+	label := "ssh-agent"
+	for _, l := range strings.Split(value, "\n") {
+		out = append(out, kit.KV(label, l, labelW))
+		label = ""
+	}
+	return out
 }
 
 // keyHosts names the config blocks whose IdentityFile points at k, private or
@@ -112,6 +133,29 @@ func deleteKeyCmd(k keys.Key) tea.Cmd {
 	}
 }
 
+// algoName is a key type as ssh-keygen -t names it, the same in the key list,
+// its panel and the details: "ssh-ed25519" is "ed25519", a hardware key adds
+// "-sk", a certificate "-cert"; the bit size tells the ECDSA curves apart.
+func algoName(t string) string {
+	t, _, _ = strings.Cut(t, "@")
+	t, cert := strings.CutSuffix(t, "-cert-v01")
+	t, sk := strings.CutPrefix(t, "sk-")
+	t = strings.TrimPrefix(t, "ssh-")
+	switch {
+	case strings.HasPrefix(t, "ecdsa"):
+		t = "ecdsa"
+	case t == "dss":
+		t = "dsa"
+	}
+	if sk {
+		t += "-sk"
+	}
+	if cert {
+		t += "-cert"
+	}
+	return t
+}
+
 // agentField is a key's ssh-agent row, alike in the key list's panel and in
 // the details. A file that is not a recognized key has no fingerprint to look
 // up, so its row is unknown.
@@ -139,6 +183,31 @@ func agentMissing(a app.Agent) string {
 
 // canAddToAgent reports whether A can load k: an agent to load into, a
 // private key it can read, and not loaded already.
+// whyNoCopy says why c cannot copy k's public key, or "" when it can: the
+// same reason, in the same order, in the key list and the details.
+func whyNoCopy(k keys.Key, clip app.ClipboardKind) string {
+	switch {
+	case k.PublicKeyPath == "":
+		return "there is no public key to copy"
+	case clip == app.ClipboardNone:
+		return app.ErrNoClipboard.Error()
+	}
+	return ""
+}
+
+// whyNoAgent says why A cannot add k to the ssh-agent, or "" when it can.
+func whyNoAgent(a app.Agent, k keys.Key, canAdd bool) string {
+	switch {
+	case canAdd:
+		return ""
+	case !a.Available:
+		return agentMissing(a)
+	case k.PrivateKeyPath == "" || k.Fingerprint == "":
+		return "no usable private key to add to the ssh-agent"
+	}
+	return "already in the ssh-agent"
+}
+
 func canAddToAgent(d *appData, k keys.Key) bool {
 	return d.agent.Available && k.PrivateKeyPath != "" && k.Fingerprint != "" && !d.agent.Loaded[k.Fingerprint]
 }

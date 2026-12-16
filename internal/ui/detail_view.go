@@ -47,25 +47,6 @@ func detailName(k keys.Key) string {
 	return kit.StripControl(filepath.Base(k.IdentityPath()))
 }
 
-// detailAlgorithm is the short name of a key type: "ed25519", "rsa".
-func detailAlgorithm(keyType string) string {
-	name, cert := strings.CutSuffix(keyType, certSuffix)
-	name, hardware := strings.CutPrefix(strings.TrimSuffix(name, "@openssh.com"), "sk-")
-	switch name = strings.TrimPrefix(name, "ssh-"); {
-	case strings.HasPrefix(name, "ecdsa-sha2-"):
-		name = "ecdsa"
-	case name == "dss":
-		name = "dsa"
-	}
-	if hardware {
-		name += "-sk"
-	}
-	if cert {
-		name += " certificate"
-	}
-	return kit.Dash(name)
-}
-
 func detailIsCert(k keys.Key) bool { return strings.HasSuffix(k.Algorithm, certSuffix) }
 
 // detailField is one labelled value: plain text and the style it is drawn in.
@@ -95,17 +76,17 @@ func (m keyDetailModel) keyRows() []string {
 	k := m.key
 	value := func(label, text string) detailField { return detailField{label, text, detailValueStyle} }
 
-	bits := "-"
+	bits := kit.Dash("")
 	if k.BitSize > 0 {
 		bits = strconv.Itoa(k.BitSize)
 	}
 	// ModifiedAt is only read off a private file that parsed.
-	modified := "-"
+	modified := kit.Dash("")
 	if !k.ModifiedAt.IsZero() {
 		modified = k.ModifiedAt.Format(detailTimeFormat)
 	}
 	lines := []string{
-		value("Algorithm", detailAlgorithm(k.Algorithm)).row(m.width),
+		value("Algorithm", kit.Dash(algoName(k.Algorithm))).row(m.width),
 		value("Bit size", bits).row(m.width),
 	}
 	lines = append(lines, value("Comment", kit.Dash(kit.StripControl(k.Comment))).wrapped(m.width)...)
@@ -122,18 +103,8 @@ func (m keyDetailModel) keyRows() []string {
 	return append(lines, m.hostsRow().wrapped(m.width)...)
 }
 
-// agentRows is the ssh-agent row. Its value comes styled, so lipgloss wraps it
-// rather than kit.Wrap.
 func (m keyDetailModel) agentRows() []string {
-	width := kit.KVWidth(detailLabelWidth, m.width)
-	value := detailValueStyle.Width(width).Render(agentField(m.agent, m.key.Fingerprint))
-	var out []string
-	label := "ssh-agent"
-	for _, l := range strings.Split(value, "\n") {
-		out = append(out, kit.KV(label, l, detailLabelWidth))
-		label = ""
-	}
-	return out
+	return agentRows(m.agent, m.key.Fingerprint, detailLabelWidth, kit.KVWidth(detailLabelWidth, m.width))
 }
 
 // path is p as a details value, leaving used cells free after it.
@@ -152,19 +123,16 @@ func (m keyDetailModel) privatePathRow() string {
 		v = detailValueStyle.Render(m.path(m.key.UnparsedPrivatePath, len(unrecognized))) +
 			warnMsgStyle.Render(unrecognized)
 	case detailIsCert(m.key):
-		v = detailValueStyle.Render("-") + dimStyle.Render("  (certificate)")
+		v = detailValueStyle.Render(kit.Dash("")) + dimStyle.Render("  (certificate)")
 	default:
-		v = detailValueStyle.Render("-") + dimStyle.Render("  (public key only)")
+		v = detailValueStyle.Render(kit.Dash("")) + dimStyle.Render("  (public key only)")
 	}
 	return kit.KV("Private path", v, detailLabelWidth)
 }
 
 func (m keyDetailModel) hostsRow() detailField {
-	switch {
-	case m.hosts != kit.None(""):
-		return detailField{"Hosts", kit.Dash(m.hosts), detailValueStyle}
-	case !m.key.IsPublicOnly && keys.IsDefaultIdentity(m.key.IdentityPath()):
-		return detailField{"Hosts", "default key: ssh offers it to hosts without IdentityFile", dimStyle}
+	if m.known {
+		return detailField{"Hosts", m.hosts, detailValueStyle}
 	}
 	return detailField{"Hosts", m.hosts, dimStyle}
 }

@@ -90,25 +90,6 @@ func keysSummary(ks []keys.Key, agent app.Agent, width int) string {
 	return s
 }
 
-// keyAlgoName shortens a key type for the table: "ssh-ed25519" reads as
-// "ed25519", and the bit size already tells the ECDSA curves apart.
-func keyAlgoName(t string) string {
-	t, _, _ = strings.Cut(t, "@")
-	t, cert := strings.CutSuffix(t, "-cert-v01")
-	t, sk := strings.CutPrefix(t, "sk-")
-	t = strings.TrimPrefix(t, "ssh-")
-	if strings.HasPrefix(t, "ecdsa") {
-		t = "ecdsa"
-	}
-	if sk {
-		t = "sk-" + t
-	}
-	if cert {
-		t += "-cert"
-	}
-	return t
-}
-
 func keyTone(s audit.Severity) (kit.Tone, string) {
 	switch s {
 	case audit.Critical:
@@ -179,28 +160,11 @@ func (m keyListModel) selectedPath() string {
 func (m keyListModel) canCopy() bool { return m.data.clip != app.ClipboardNone }
 
 // copyBlock says why the public key of k cannot be copied, or "".
-func (m keyListModel) copyBlock(k keys.Key) string {
-	switch {
-	case !m.canCopy():
-		return app.ErrNoClipboard.Error()
-	case k.PublicKeyPath == "":
-		return "this key has no public key file to copy"
-	}
-	return ""
-}
+func (m keyListModel) copyBlock(k keys.Key) string { return whyNoCopy(k, m.data.clip) }
 
 // agentBlock says why k cannot be added to the ssh-agent, or "".
 func (m keyListModel) agentBlock(k keys.Key) string {
-	a := m.data.agent
-	switch {
-	case canAddToAgent(m.data, k):
-		return ""
-	case !a.Available:
-		return agentMissing(a)
-	case k.PrivateKeyPath == "" || k.Fingerprint == "":
-		return "no usable private key to add to the ssh-agent"
-	}
-	return "already in the ssh-agent"
+	return whyNoAgent(m.data.agent, k, canAddToAgent(m.data, k))
 }
 
 func (m keyListModel) typeFilter(km tea.KeyMsg) keyListModel {
@@ -262,7 +226,7 @@ func (m keyListModel) act(km tea.KeyMsg, k keys.Key) tea.Cmd {
 func (m keyListModel) tableLines(width int, split bool) []string {
 	algoW, bitsW := len("Algorithm"), len("Bits")
 	for _, it := range m.items {
-		algoW = max(algoW, kit.Width(keyAlgoName(it.key.Algorithm)))
+		algoW = max(algoW, kit.Width(algoName(it.key.Algorithm)))
 		bitsW = max(bitsW, len(strconv.Itoa(it.key.BitSize)))
 	}
 	rowW := width - 2 - kit.RightMargin // less the gutter and the margin
@@ -301,13 +265,13 @@ func (m keyListModel) tableLines(width int, split bool) []string {
 func (m keyListModel) cells(it keyListItem, withAgent bool) []kit.Cell {
 	k := it.key
 	name := m.name(k)
-	bits := "-"
+	bits := kit.Dash("")
 	if k.BitSize > 0 {
 		bits = strconv.Itoa(k.BitSize)
 	}
 	cells := []kit.Cell{
 		{Text: name, CutHead: strings.ContainsRune(name, filepath.Separator)},
-		{Text: kit.Dash(keyAlgoName(k.Algorithm))},
+		{Text: kit.Dash(algoName(k.Algorithm))},
 		{Text: bits},
 	}
 	if withAgent {
@@ -367,21 +331,10 @@ func (m keyListModel) paneLines(k keys.Key, width int) []string {
 		lines = append(lines, kit.KV("Fingerprint", "", labelW), "  "+text(kit.FitRight(fp, width-2-kit.RightMargin)))
 	}
 	add("Passphrase", kit.YesNo(k.HasPassphrase, k.PrivateKeyPath != ""), text)
-	// The agent row comes styled, so lipgloss wraps it rather than kit.Wrap.
-	agent := detailValueStyle.Width(valueW).Render(agentField(m.data.agent, k.Fingerprint))
-	for i, l := range strings.Split(agent, "\n") {
-		label := ""
-		if i == 0 {
-			label = "ssh-agent"
-		}
-		lines = append(lines, kit.KV(label, l, labelW))
-	}
-	switch hosts := hostsField(m.data, k); {
-	case hosts != kit.None(""):
+	lines = append(lines, agentRows(m.data.agent, k.Fingerprint, labelW, valueW)...)
+	if hosts, known := hostsField(m.data, k); known {
 		add("Hosts", hosts, text)
-	case !k.IsPublicOnly && keys.IsDefaultIdentity(k.IdentityPath()):
-		add("Hosts", "default key: ssh offers it to hosts without IdentityFile", faint)
-	default:
+	} else {
 		add("Hosts", hosts, faint)
 	}
 	orNone("Tags", kit.StripControl(strings.Join(meta.Tags, ", ")))
