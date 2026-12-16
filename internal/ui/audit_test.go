@@ -119,7 +119,7 @@ func TestAudit_Filter(t *testing.T) {
 
 	m, _ = m.update(k("/"))
 	m, _ = m.update(k("nothing like this"))
-	if view := m.view(); !strings.Contains(view, "nothing matches the filter") {
+	if view := m.view(); !strings.Contains(view, "no findings match the filter") {
 		t.Errorf("no match should say so:\n%s", view)
 	}
 }

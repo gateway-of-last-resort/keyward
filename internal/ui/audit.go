@@ -339,7 +339,7 @@ func (m auditModel) view() string {
 	case len(m.items) == 0:
 		lines = append(lines, "  "+kit.Mark(kit.ToneOK)+"  "+kit.Faint("no issues found"))
 	case m.list.Len() == 0:
-		lines = append(lines, kit.Empty("nothing matches the filter · esc clears it"))
+		lines = append(append(lines, m.tableLines(m.width, true)...), kit.Empty("no findings match the filter · esc clears it"))
 	case kit.WantsSplit(m.width):
 		listW, detailsW := kit.SplitWidths(m.width)
 		details := m.detailLines(detailsW)

@@ -288,7 +288,7 @@ func (m keyListModel) tableLines(width int, split bool) []string {
 	case len(m.items) == 0:
 		return append(lines, kit.Empty("no keys · press a to create one or i to import one"))
 	case len(m.shown) == 0:
-		return append(lines, kit.Empty("no keys match the filter"))
+		return append(lines, kit.Empty("no keys match the filter · esc clears it"))
 	}
 	start, end := m.list.Window()
 	for i := start; i < end; i++ {

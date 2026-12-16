@@ -159,7 +159,7 @@ func (m configModel) hostsPane(w int) []string {
 	if len(vis) == 0 && ins < 0 {
 		text := "no hosts yet"
 		if m.filter.Query() != "" {
-			text = "no host matches"
+			text = "no hosts match the filter · esc clears it"
 		}
 		lines = append(lines, kit.Empty(kit.FitRight(text, w-3)))
 	}

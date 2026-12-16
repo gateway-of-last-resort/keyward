@@ -132,7 +132,7 @@ func TestConfig_HostFilter(t *testing.T) {
 		t.Error("no block is selected when nothing matches")
 	}
 	m, _ = m.update(k("enter"))
-	if view := m.view(); !strings.Contains(view, "no host matches") {
+	if view := m.view(); !strings.Contains(view, "no hosts match") {
 		t.Errorf("an empty result should say so:\n%s", view)
 	}
 	m, _ = m.update(k("d"))

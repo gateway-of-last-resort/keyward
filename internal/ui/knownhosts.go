@@ -184,7 +184,7 @@ func (m knownHostsModel) view() string {
 	case len(m.entries) == 0:
 		return kit.Empty("no known_hosts entries · ssh adds one on the first connection")
 	case m.list.Len() == 0:
-		return kit.Empty("no host matches the filter · esc clears it")
+		return strings.Join(append(m.tableLines(m.width), kit.Empty("no hosts match the filter · esc clears it")), "\n")
 	}
 	if !kit.WantsSplit(m.width) {
 		return strings.Join(m.tableLines(m.width), "\n")
