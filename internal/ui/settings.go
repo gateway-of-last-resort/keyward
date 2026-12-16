@@ -226,7 +226,7 @@ func (m settingsModel) view() string {
 // row, whose style colours it, styled is its value otherwise.
 func (m settingsModel) row(i int, label, plain, styled string) string {
 	if m.list.Cursor() == i {
-		return kit.Row(kit.Pad(label, settingLabelWidth)+"  "+plain, m.width, true)
+		return kit.Row(kit.Pad(label, settingLabelWidth)+"  "+plain, m.width-kit.RightMargin, true)
 	}
 	return settingLine(label, styled)
 }

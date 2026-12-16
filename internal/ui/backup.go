@@ -228,7 +228,7 @@ func (m backupModel) view() string {
 			kit.Cell{Text: backupDate(b)},
 			kit.Cell{Text: backupSize(b), Style: faintUnless(selected)},
 		)
-		lines = append(lines, kit.Row(row, m.width, selected))
+		lines = append(lines, kit.Row(row, m.width-kit.RightMargin, selected))
 	}
 	return strings.Join(append(lines, m.list.Footer()...), "\n")
 }

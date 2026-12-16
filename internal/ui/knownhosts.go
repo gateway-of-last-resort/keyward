@@ -280,7 +280,7 @@ func (m knownHostsModel) tableLines(width int) []string {
 	start, end := m.list.Window()
 	for i := start; i < min(end, len(visible)); i++ {
 		selected := i == m.list.Cursor()
-		lines = append(lines, kit.Row(c.row(visible[i], selected), width, selected))
+		lines = append(lines, kit.Row(c.row(visible[i], selected), width-kit.RightMargin, selected))
 	}
 	return append(lines, m.list.Footer()...)
 }

@@ -415,7 +415,7 @@ func (m auditModel) tableLines(width int, under bool) []string {
 			kit.Cell{Text: findingName(r.KeyPath), Style: faintUnless(selected)},
 			kit.Cell{Text: r.Message},
 		)
-		lines = append(lines, kit.Row(row, width, selected))
+		lines = append(lines, kit.Row(row, width-kit.RightMargin, selected))
 		if selected && under {
 			lines = append(lines, underLines(r, width)...)
 		}
