@@ -7,6 +7,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 )
 
 func TestInputView_ScrollsWithTheCursor(t *testing.T) {
@@ -55,3 +56,48 @@ func TestInputView_ShortValueIsUntouched(t *testing.T) {
 		t.Errorf("fieldView = %q, want %q", got, want)
 	}
 }
+
+// A password longer than its window shows only the echo character, wherever
+// the cursor is.
+func TestInputView_PasswordStaysMasked(t *testing.T) {
+	const secret = "correct-horse-battery-staple-0123456789"
+	ti := textinput.New()
+	ti.Prompt = ""
+	ti.EchoMode = textinput.EchoPassword
+	ti.EchoCharacter = '•'
+	ti.Focus()
+	ti.SetValue(secret)
+	for _, w := range []int{8, 20, 39, 40} {
+		for _, pos := range []int{0, 10, len(secret)} {
+			ti.SetCursor(pos)
+			off := InputOffset(0, ti.Position(), len(secret), w)
+			got := InputView(ti, off, w)
+			if plain := strings.Trim(stripStyle(got), "•… "); plain != "" {
+				t.Errorf("w=%d pos=%d: %q shows %q", w, pos, got, plain)
+			}
+		}
+	}
+}
+
+// Wide characters take two cells: the window never draws past w, and the
+// cursor stays inside it.
+func TestInputView_WideTextFits(t *testing.T) {
+	value := strings.Repeat("密钥", 20) + "end"
+	ti := textinput.New()
+	ti.Prompt = ""
+	ti.Focus()
+	ti.SetValue(value)
+	n := len([]rune(value))
+	for _, w := range []int{5, 12, 30} {
+		off := 0
+		for pos := 0; pos <= n; pos++ {
+			ti.SetCursor(pos)
+			off = InputOffset(off, ti.Position(), n, w)
+			if got := InputView(ti, off, w); lipgloss.Width(got) > w {
+				t.Fatalf("w=%d pos=%d: %d cells: %q", w, pos, lipgloss.Width(got), got)
+			}
+		}
+	}
+}
+
+func stripStyle(s string) string { return ansi.Strip(s) }
