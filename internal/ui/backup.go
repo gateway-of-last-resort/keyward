@@ -11,6 +11,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/gateway-of-last-resort/keyward/internal/app"
+	"github.com/gateway-of-last-resort/keyward/internal/config"
 	"github.com/gateway-of-last-resort/keyward/internal/storage"
 	"github.com/gateway-of-last-resort/keyward/internal/ui/kit"
 )
@@ -23,18 +24,19 @@ type backupModel struct {
 	vaultDir      string
 	identity      age.Identity
 
-	backups       []string // paths of the existing backup files, newest first
-	cursor        int      // selected backup index
-	offset        int      // first visible row; see scrollOffset
-	configUnsaved bool     // the config editor holds edits a restore would drop
+	backups []app.Backup // newest first
+	list    kit.List
+	cfg     *config.Config // the config editor's, which may hold unsaved edits
 }
 
 func newBackupModel(sshDir, vaultDir string, identity age.Identity) backupModel {
+	backups := app.ListBackups(vaultDir)
 	return backupModel{
 		sshDir:   sshDir,
 		vaultDir: vaultDir,
 		identity: identity,
-		backups:  listBackups(vaultDir),
+		backups:  backups,
+		list:     kit.NewList(len(backups)),
 	}
 }
 
@@ -46,63 +48,91 @@ var errVaultLocked = errors.New("vault is locked; restart keyward and unlock it"
 // backupDeletedMsg reports a backup removed from the vault.
 type backupDeletedMsg struct{}
 
+const noBackups = "no backups · press a to create one"
+
+func backupID(b app.Backup) string { return b.Path }
+
+func (m backupModel) selected() (app.Backup, bool) {
+	if c := m.list.Cursor(); c < len(m.backups) {
+		return m.backups[c], true
+	}
+	return app.Backup{}, false
+}
+
+// configUnsaved reports edits in the config editor that are not on disk.
+func (m backupModel) configUnsaved() bool { return m.cfg != nil && m.cfg.Modified }
+
+// layout gives the list the rows left under the table header and above the
+// footer.
+func (m backupModel) layout() backupModel {
+	m.list = m.list.SetRows(kit.ListRows(m.list.Len(), m.height-2))
+	return m
+}
+
+// ── keys ─────────────────────────────────────────────────────────────────────
+
 func (m backupModel) update(msg tea.Msg) (backupModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case backupDeletedMsg:
 		return m, tea.Batch(showStatus(statusSuccess, "backup deleted"), reloadCmd())
 	case tea.KeyMsg:
-		return m.updateIdle(msg)
+		return m.updateKey(msg)
 	}
 	return m, nil
 }
 
-func (m backupModel) updateIdle(msg tea.KeyMsg) (backupModel, tea.Cmd) {
-	switch msg.String() {
-	case "up", "k":
-		if len(m.backups) > 0 {
-			m.cursor = (m.cursor - 1 + len(m.backups)) % len(m.backups)
-		}
-	case "down", "j":
-		if len(m.backups) > 0 {
-			m.cursor = (m.cursor + 1) % len(m.backups)
-		}
-	case "b":
+func (m backupModel) updateKey(msg tea.KeyMsg) (backupModel, tea.Cmd) {
+	if l, ok := m.list.Update(msg); ok {
+		m.list = l
+		return m, nil
+	}
+	target, ok := m.selected()
+	switch {
+	case kit.KeyAdd.Is(msg):
 		if m.identity == nil {
 			return m, showStatus(statusError, errVaultLocked.Error())
 		}
-		return m, runBusy("creating a backup", m.runBackupDirect(""))
-	case "r":
-		if len(m.backups) == 0 {
-			return m, showStatus(statusNotice, "no backups found in "+app.BackupDir(m.vaultDir))
+		backup := runBusy("creating a backup", m.runBackupDirect(""))
+		if !m.configUnsaved() {
+			return m, backup
+		}
+		// The backup reads the config from disk, so it would miss the edits.
+		question := kit.DisplayPath(filepath.Join(m.sshDir, "config")) +
+			" has unsaved changes the backup would miss. Save them first?"
+		return m, askChoice(question, "save first", saveConfigThen(backup), "back up without them", backup)
+	case kit.KeyAct.Is(msg):
+		if !ok {
+			return m, showStatus(statusNotice, noBackups)
 		}
 		if m.identity == nil {
 			return m, showStatus(statusError, errVaultLocked.Error())
 		}
 		// Restore overwrites files in ~/.ssh irreversibly, so it always asks
 		// to confirm the backup under the cursor first.
-		target := m.backups[m.cursor]
-		return m, askConfirm(m.restoreQuestion(target), "restore",
-			runBusy("restoring from "+filepath.Base(target), m.runBackupDirect(target)))
-	case "d":
-		if len(m.backups) > 0 {
-			path, vaultDir := m.backups[m.cursor], m.vaultDir
-			return m, askConfirm("delete backup "+filepath.Base(path)+"?", "delete", func() tea.Msg {
-				if err := app.DeleteBackup(vaultDir, path); err != nil {
+		return m, askConfirm(m.restoreQuestion(target.Path), "restore",
+			runBusy("restoring from "+target.Name, m.runBackupDirect(target.Path)))
+	case kit.KeyDelete.Is(msg):
+		if !ok {
+			return m, showStatus(statusNotice, noBackups)
+		}
+		vaultDir := m.vaultDir
+		return m, askConfirm(fmt.Sprintf("delete backup %s? This cannot be undone", target.Name), "delete",
+			func() tea.Msg {
+				if err := app.DeleteBackup(vaultDir, target.Path); err != nil {
 					return errMsg{err}
 				}
 				return backupDeletedMsg{}
 			})
-		}
 	}
 	return m, nil
 }
 
 // restoreQuestion asks before a restore overwrites the SSH directory.
 func (m backupModel) restoreQuestion(target string) string {
-	q := fmt.Sprintf("restore from %s? This overwrites files in %s and cannot be undone.",
-		filepath.Base(target), m.sshDir)
-	if m.configUnsaved {
-		q += " Unsaved changes in the config editor will be lost."
+	q := fmt.Sprintf("restore from %s? This overwrites files in %s and cannot be undone",
+		filepath.Base(target), kit.DisplayPath(m.sshDir))
+	if m.configUnsaved() {
+		q += ". Unsaved changes in the config editor will be lost"
 	}
 	return q
 }
@@ -141,90 +171,104 @@ func backupSavedMsg(res storage.BackupResult) string {
 	return msg
 }
 
+// ── view ─────────────────────────────────────────────────────────────────────
+
+const (
+	backupNameWidth = 40 // the Name column before a longer name widens it
+	backupDateWidth = 16
+	backupSizeWidth = 10
+)
+
+func (m backupModel) table() kit.Table {
+	avail := m.width - 2 - kit.RightMargin
+	name := backupNameWidth
+	for _, b := range m.backups {
+		name = max(name, kit.Width(b.Name))
+	}
+	name = min(name, max(avail-backupDateWidth-backupSizeWidth-4, 20))
+	return kit.NewTable(avail,
+		kit.Column{Title: "Backup", Width: name},
+		kit.Column{Title: "Date", Width: backupDateWidth, Drop: 1},
+		kit.Column{Title: "Size", Width: backupSizeWidth, Drop: 2},
+	)
+}
+
+// backupDate and backupSize show "-" for a backup whose file could not be
+// read for them.
+func backupDate(b app.Backup) string {
+	if b.Time.IsZero() {
+		return kit.Dash("")
+	}
+	return b.Time.Format("2006-01-02 15:04")
+}
+
+func backupSize(b app.Backup) string {
+	switch {
+	case b.Time.IsZero():
+		return kit.Dash("")
+	case b.Size < 1<<10:
+		return fmt.Sprintf("%d B", b.Size)
+	case b.Size < 1<<20:
+		return fmt.Sprintf("%.1f KB", float64(b.Size)/(1<<10))
+	}
+	return fmt.Sprintf("%.1f MB", float64(b.Size)/(1<<20))
+}
+
 func (m backupModel) view() string {
-	var sb strings.Builder
-
-	sb.WriteString(sectionHeaderStyle.Width(m.width).Render("Backup / Restore") + "\n\n")
-
 	if len(m.backups) == 0 {
-		sb.WriteString(dimStyle.Render("  no backups found") + "\n")
-		return sb.String()
+		return kit.Empty(noBackups)
 	}
-	sb.WriteString(" " + labelStyle.Render("Backups") + "\n")
-	// Rows pad to the full width so the selection fill spans the line, like the
-	// other lists.
-	rowWidth := max(m.width-2, 1)
-	rows := m.listRows()
-	start := scrollOffset(m.offset, m.cursor, rows, len(m.backups))
-	end := min(start+rows, len(m.backups))
+	t := m.table()
+	lines := t.Header(m.width)
+	start, end := m.list.Window()
 	for i := start; i < end; i++ {
-		name := fmt.Sprintf("%-*s", rowWidth, kit.FitRight(kit.StripControl(filepath.Base(m.backups[i])), rowWidth))
-		if i == m.cursor {
-			sb.WriteString(selectedRow(name) + "\n")
-		} else {
-			sb.WriteString("  " + name + "\n")
-		}
+		b, selected := m.backups[i], i == m.list.Cursor()
+		row := t.Row(
+			kit.Cell{Text: b.Name},
+			kit.Cell{Text: backupDate(b)},
+			kit.Cell{Text: backupSize(b), Style: faintUnless(selected)},
+		)
+		lines = append(lines, kit.Row(row, m.width, selected))
 	}
-	if len(m.backups) > rows {
-		sb.WriteString(dimStyle.Render(fmt.Sprintf("  %d–%d of %d", start+1, end, len(m.backups))) + "\n")
-	}
-	return sb.String()
-}
-
-// listRows is the number of backups that fit under the header and the
-// "Backups" label (four rows), less the scroll hint when they do not all fit.
-func (m backupModel) listRows() int {
-	rows := m.height - 4
-	if len(m.backups) > rows {
-		rows--
-	}
-	return max(rows, 1)
-}
-
-func (m backupModel) syncScroll() backupModel {
-	m.offset = scrollOffset(m.offset, m.cursor, m.listRows(), len(m.backups))
-	return m
-}
-
-// listBackups returns the paths of the vault's backups, newest first.
-func listBackups(vaultDir string) []string {
-	var out []string
-	for _, b := range app.ListBackups(vaultDir) {
-		out = append(out, b.Path)
-	}
-	return out
+	return strings.Join(append(lines, m.list.Footer()...), "\n")
 }
 
 // ── screen ───────────────────────────────────────────────────────────────────
 
 func (m backupModel) setSize(w, h int) screen {
 	m.width, m.height = w, h
-	return m.syncScroll()
+	return m.layout()
 }
 
 func (m backupModel) handle(msg tea.Msg) (screen, tea.Cmd) {
 	next, cmd := m.update(msg)
-	return next.syncScroll(), cmd
+	return next, cmd
+}
+
+func (m backupModel) actions() []key.Binding {
+	out := []key.Binding{kit.KeyAdd.Bind("new backup")}
+	if len(m.backups) > 0 {
+		out = append(out, kit.KeyAct.Bind("restore"), kit.KeyDelete.Bind("delete"))
+	}
+	return out
 }
 
 func (m backupModel) bindings() []key.Binding {
-	return []key.Binding{kit.KeyMove.Bind("move"), key.NewBinding(key.WithKeys("b"), key.WithHelp("b", "backup")),
-		kit.KeyAct.Bind("restore"), kit.KeyDelete.Bind("delete")}
+	return withMove(m.list, m.actions())
 }
+
+func (m backupModel) helpBindings() []key.Binding { return append(kit.ListKeys(), m.actions()...) }
 
 func (m backupModel) capturing() bool { return false }
 
 func (m backupModel) inputLine(int) string { return "" }
 
-func (m backupModel) summary() string { return fmt.Sprintf("%d backups", len(m.backups)) }
+func (m backupModel) summary() string { return countNoun(len(m.backups), "backup", "backups") }
 
 func (m backupModel) refresh(d *appData) screen {
-	var paths []string
-	for _, b := range d.backups {
-		paths = append(paths, b.Path)
-	}
-	m.backups, m.identity, m.sshDir, m.vaultDir = paths, d.identity, d.sshDir, d.vaultDir
-	m.configUnsaved = d.cfg != nil && d.cfg.Modified
-	m.cursor = min(m.cursor, max(len(m.backups)-1, 0))
-	return m.syncScroll()
+	at := keepSelection(m.backups, d.backups, m.list.Cursor(), backupID)
+	m.backups, m.identity, m.sshDir, m.vaultDir = d.backups, d.identity, d.sshDir, d.vaultDir
+	m.cfg = d.cfg
+	m.list = m.list.SetLen(len(m.backups)).Select(at)
+	return m.layout()
 }

@@ -294,8 +294,8 @@ func TestHints_KeepScreenKeysAt80(t *testing.T) {
 		{"detail", ScreenKeys, []string{"down", "enter"}, []string{"c copy pubkey", "d delete", "esc back", "? keys"}},
 		{"config hosts", ScreenConfig, nil, []string{"/ filter", "s save", "? keys"}},
 		{"config params", ScreenConfig, []string{"enter"}, []string{"a add", "e edit", "t toggle", "s save", "? keys"}},
-		{"known hosts", ScreenKnownHosts, nil, []string{"d forget", "? keys"}},
-		{"backup", ScreenBackup, nil, []string{"b backup", "r restore", "d delete", "? keys"}},
+		{"known hosts", ScreenKnownHosts, nil, []string{"? keys"}},
+		{"backup", ScreenBackup, nil, []string{"a new backup", "? keys"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

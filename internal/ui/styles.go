@@ -90,9 +90,6 @@ var (
 	commentedStyle lipgloss.Style
 	paramKeyStyle  lipgloss.Style
 	unsavedStyle   lipgloss.Style
-
-	// known hosts
-	khMarkerStyle map[string]lipgloss.Style
 )
 
 func buildStyles() {
@@ -161,11 +158,6 @@ func buildStyles() {
 	commentedStyle = plain().Foreground(th.Comment)
 	paramKeyStyle = plain().Foreground(th.Label)
 	unsavedStyle = plain().Foreground(th.Warning).Bold(true)
-
-	khMarkerStyle = map[string]lipgloss.Style{
-		"revoked":        plain().Foreground(th.Danger).Bold(true),
-		"cert-authority": plain().Foreground(th.Info).Bold(true),
-	}
 }
 
 // badgeTextWidth is the padded rune width shared by every status badge so the
