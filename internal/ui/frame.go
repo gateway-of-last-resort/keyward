@@ -104,12 +104,29 @@ func (m Model) header() []string {
 			left += tabInactiveStyle.Render(tabLabels[s])
 		}
 	}
-	if sum := m.top().summary(); sum != "" {
-		if gap := w - lipgloss.Width(left) - lipgloss.Width(sum) - 1; gap >= 2 {
-			left += strings.Repeat(" ", gap) + titleRightStyle.Render(sum)
-		}
+	if sum := m.top().summary(); sum != "" && lipgloss.Width(sum) <= summaryRoom(w) {
+		gap := w - lipgloss.Width(left) - lipgloss.Width(sum) - 1
+		left += strings.Repeat(" ", gap) + titleRightStyle.Render(sum)
 	}
 	return []string{left, rule}
+}
+
+// headerLeft is the app name and the tabs, which is as wide whichever tab is
+// active: both tab styles pad by one cell on each side.
+func headerLeft() string {
+	left := " " + titleAppStyle.Render("Keyward") + "  "
+	for _, s := range tabScreens {
+		left += tabInactiveStyle.Render(tabLabels[s])
+	}
+	return left
+}
+
+// summaryRoom is how many cells the header leaves for a screen's summary in a
+// body width cells wide (what setSize gave the screen). A summary longer than
+// that is not shown, so a screen with a long one picks a shorter form by it.
+// One cell of gap is enough: the tab before it already pads by one.
+func summaryRoom(width int) int {
+	return max(width-lipgloss.Width(headerLeft())-2, 0)
 }
 
 // globalBindings are the keys that work on every tab while nothing captures

@@ -314,3 +314,33 @@ func TestModel_KeysReloadedErrorKeepsList(t *testing.T) {
 }
 
 // fitRight keeps the head of a string and appends "…" only when it overflows.
+
+// stubScreen is a layer with a fixed summary, for header tests.
+type stubScreen struct{ keyListModel }
+
+var stubSummary string
+
+func (stubScreen) summary() string { return stubSummary }
+
+// The header shows a summary exactly when it fits the room summaryRoom
+// reports, so a screen can pick a form that fits; at 80 columns that is 10.
+func TestHeader_SummaryRoom(t *testing.T) {
+	m := Model{active: ScreenKeys, width: 80, height: 24}
+	m.layers = map[Screen][]screen{ScreenKeys: {stubScreen{}}}
+	w, _ := m.bodySize()
+	room := summaryRoom(w)
+	if room != 10 {
+		t.Errorf("summaryRoom at 80 columns = %d, want 10", room)
+	}
+	for _, n := range []int{room, room + 1} {
+		stubSummary = strings.Repeat("x", n)
+		line := m.header()[0]
+		if shown := strings.Contains(line, stubSummary); shown != (n <= room) {
+			t.Errorf("summary of %d cells shown = %v, room %d", n, shown, room)
+		}
+		if lipgloss.Width(line) > w {
+			t.Errorf("header is %d cells in a %d-cell body", lipgloss.Width(line), w)
+		}
+	}
+	stubSummary = ""
+}
