@@ -6,7 +6,6 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/gateway-of-last-resort/keyward/internal/audit"
 	"github.com/gateway-of-last-resort/keyward/internal/ui/kit"
 )
 
@@ -29,21 +28,9 @@ func applyTheme(t kit.Theme) {
 // Every style lives here and is rebuilt from th by buildStyles, so switching
 // the theme restyles every screen. A screen file holds no style of its own.
 var (
-	dimStyle           lipgloss.Style
-	labelStyle         lipgloss.Style
-	okStyle            lipgloss.Style
-	selectedRowStyle   lipgloss.Style
-	selAccentStyle     lipgloss.Style // the bar in the selected row's left gutter
-	sectionHeaderStyle lipgloss.Style
-	warnMsgStyle       lipgloss.Style
-	formErrorStyle     lipgloss.Style
-	savedStyle         lipgloss.Style
-
-	severityStyle map[audit.Severity]lipgloss.Style
-	severityBadge map[audit.Severity]lipgloss.Style
-	// okBadgeStyle is the "no issues" pill; it mirrors severityBadge so the
-	// Status column reads as a consistent row of badges.
-	okBadgeStyle lipgloss.Style
+	dimStyle     lipgloss.Style
+	warnMsgStyle lipgloss.Style
+	savedStyle   lipgloss.Style
 
 	// frame, title bar and hints bar
 	frameStyle       lipgloss.Style
@@ -58,8 +45,7 @@ var (
 	statusStyle      map[statusLevel]lipgloss.Style
 
 	// forms
-	formLabelStyle lipgloss.Style
-	spinnerStyle   lipgloss.Style
+	spinnerStyle lipgloss.Style
 
 	// key details
 	detailValueStyle lipgloss.Style
@@ -78,27 +64,8 @@ var (
 func buildStyles() {
 	plain := lipgloss.NewStyle
 	dimStyle = plain().Foreground(th.Faint)
-	labelStyle = plain().Foreground(th.Label).Bold(true)
-	okStyle = plain().Foreground(th.Success)
-	selectedRowStyle = plain().Background(th.SelBg).Foreground(th.Accent).Bold(true)
-	selAccentStyle = plain().Foreground(th.Accent).Bold(true)
-	sectionHeaderStyle = plain().Bold(true).Foreground(th.Label).PaddingLeft(3).
-		BorderStyle(lipgloss.NormalBorder()).BorderBottom(true).BorderForeground(th.Border)
 	warnMsgStyle = plain().Foreground(th.Warning).Bold(true)
-	formErrorStyle = plain().Foreground(th.Danger).Bold(true)
 	savedStyle = plain().Foreground(th.Success).Bold(true)
-
-	severityStyle = map[audit.Severity]lipgloss.Style{
-		audit.Critical: plain().Foreground(th.Danger).Bold(true),
-		audit.Warning:  plain().Foreground(th.Warning),
-		audit.Info:     plain().Foreground(th.Info),
-	}
-	severityBadge = map[audit.Severity]lipgloss.Style{
-		audit.Critical: plain().Background(th.CriticalBg).Foreground(th.Danger).Bold(true).Padding(0, 1),
-		audit.Warning:  plain().Background(th.WarningBg).Foreground(th.Warning).Padding(0, 1),
-		audit.Info:     plain().Background(th.InfoBg).Foreground(th.Info).Padding(0, 1),
-	}
-	okBadgeStyle = plain().Background(th.OKBg).Foreground(th.Success).Padding(0, 1)
 
 	frameStyle = plain().Border(lipgloss.RoundedBorder()).BorderForeground(th.Border)
 	titleAppStyle = plain().Bold(true).Foreground(th.Text)
@@ -115,7 +82,6 @@ func buildStyles() {
 		statusSuccess: savedStyle,
 	}
 
-	formLabelStyle = plain().Foreground(th.Label).Bold(true).Width(20)
 	spinnerStyle = plain().Foreground(th.Accent)
 
 	detailValueStyle = plain().Foreground(th.Text)
@@ -124,36 +90,6 @@ func buildStyles() {
 	editingParamStyle = plain().Foreground(th.Accent)
 	commentedStyle = plain().Foreground(th.Comment)
 	paramKeyStyle = plain().Foreground(th.Label)
-}
-
-// badgeTextWidth is the padded rune width shared by every status badge so the
-// pills line up in a column ("✗ CRITICAL" is the widest at 10).
-const badgeTextWidth = 10
-
-// padBadgeLabel right-pads label with spaces to badgeTextWidth runes.
-func padBadgeLabel(label string) string {
-	if runes := []rune(label); len(runes) < badgeTextWidth {
-		return label + strings.Repeat(" ", badgeTextWidth-len(runes))
-	}
-	return label
-}
-
-// selectedRow renders body as the highlighted row of a list: an accent bar
-// in the left gutter followed by body on the selection background. body must not
-// include the leading two-space gutter that unselected rows carry ("  " + body);
-// selectedRow supplies an equal-width gutter so columns stay aligned.
-func selectedRow(body string) string {
-	return selAccentStyle.Render("▎") + selectedRowStyle.Render(" "+body)
-}
-
-// rowGutter returns the two-column left gutter for a form/menu row: an accent
-// bar when focused, two spaces otherwise, so focused and unfocused rows keep the
-// same content column.
-func rowGutter(focused bool) string {
-	if focused {
-		return selAccentStyle.Render("▎") + " "
-	}
-	return "  "
 }
 
 // ── Score bar ─────────────────────────────────────────────────────────────────

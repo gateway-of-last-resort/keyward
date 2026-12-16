@@ -34,9 +34,6 @@ type keyListItem struct {
 	severity audit.Severity // the worst finding, "" for none
 }
 
-// colStat is still read by the audit screen.
-const colStat = kit.BadgeWidth
-
 // The Agent column is the first to give way: it shows only while the name keeps
 // this much room next to it. The split view is narrow on purpose and asks less.
 const (

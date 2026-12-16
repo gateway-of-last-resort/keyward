@@ -17,14 +17,6 @@ import (
 	"github.com/gateway-of-last-resort/keyward/internal/ui/kit"
 )
 
-// filterNote is the line that shows a filter in effect, with the head of the
-// query cut so the line fits a message area width wide.
-func filterNote(query string, width int) string {
-	const hint = "   (/ to edit · esc clear)"
-	room := width - 1 - len("filter: ") - kit.Width(hint)
-	return dimStyle.Render("filter: " + kit.FitLeft(query, max(room, 8)) + hint)
-}
-
 // errorLines wraps a form error to width in at most n lines. Too long, it
 // loses its middle (usually a long path) so the cause at the end still shows.
 func errorLines(err error, width, n int) []string {
