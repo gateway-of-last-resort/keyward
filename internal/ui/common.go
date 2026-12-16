@@ -21,7 +21,7 @@ import (
 // query cut so the line fits a message area width wide.
 func filterNote(query string, width int) string {
 	const hint = "   (/ to edit · esc clear)"
-	room := width - 1 - len("filter: ") - len([]rune(hint))
+	room := width - 1 - len("filter: ") - kit.Width(hint)
 	return dimStyle.Render("filter: " + kit.FitLeft(query, max(room, 8)) + hint)
 }
 

@@ -90,3 +90,40 @@ func TestValueHelpers(t *testing.T) {
 		t.Error("YesNo")
 	}
 }
+
+// The Fit and Pad helpers count terminal cells: CJK and emoji take two.
+func TestText_CountsCells(t *testing.T) {
+	wide := "密钥部署服务器🔑🔑"
+	for _, n := range []int{1, 2, 3, 7, 10, 18, 40} {
+		if got := Width(FitRight(wide, n)); got > max(n, 1) && n > 1 {
+			t.Errorf("FitRight(%d) is %d cells", n, got)
+		}
+		if got := Width(FitLeft(wide, n)); got > max(n, 1) && n > 1 {
+			t.Errorf("FitLeft(%d) is %d cells", n, got)
+		}
+		if got := Width(Pad(wide, n)); got != n {
+			t.Errorf("Pad(%d) is %d cells", n, got)
+		}
+		for _, line := range Wrap(wide+" "+wide, max(n, 2)) {
+			if Width(line) > max(n, 2) {
+				t.Errorf("Wrap(%d) gave a %d-cell line %q", n, Width(line), line)
+			}
+		}
+	}
+	if got := FitLeft("~/.ssh/密钥", 6); !strings.HasSuffix(got, "密钥") {
+		t.Errorf("FitLeft keeps the tail: %q", got)
+	}
+}
+
+func TestFitMiddle(t *testing.T) {
+	s := "delete id_ed25519 from ~/very/long/directory/name/that/goes/on? This cannot be undone"
+	for _, n := range []int{20, 40, 60} {
+		got := FitMiddle(s, n)
+		if Width(got) > n || !strings.HasSuffix(got, "undone") || !strings.HasPrefix(got, "delete") || !strings.Contains(got, "…") {
+			t.Errorf("FitMiddle(%d) = %q", n, got)
+		}
+	}
+	if FitMiddle("short", 10) != "short" {
+		t.Error("a string that fits is left alone")
+	}
+}

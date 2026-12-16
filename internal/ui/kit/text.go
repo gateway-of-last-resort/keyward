@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/gateway-of-last-resort/keyward/internal/app"
 )
@@ -22,38 +23,48 @@ func StripControl(s string) string { return app.StripControl(s) }
 // Width is the number of terminal cells s takes, styling excluded.
 func Width(s string) int { return lipgloss.Width(s) }
 
-// FitLeft shortens s to n runes, cutting the head and marking the cut with
-// "…": for paths, whose end is the informative part.
+// FitLeft shortens s to n cells, cutting the head and marking the cut with
+// "…": for paths, whose end is the informative part. Wide characters (CJK,
+// emoji) take two cells, so a cut between them leaves the result a cell short.
 func FitLeft(s string, n int) string {
-	if n <= 1 {
+	w := Width(s)
+	if n <= 1 || w <= n {
 		return s
 	}
-	runes := []rune(s)
-	if len(runes) <= n {
-		return s
+	// TruncateLeft keeps a wide character it would split, so cut one more
+	// cell until the result fits.
+	for cut := w - (n - 1); ; cut++ {
+		if out := "…" + ansi.TruncateLeft(s, cut, ""); Width(out) <= n {
+			return out
+		}
 	}
-	return "…" + string(runes[len(runes)-(n-1):])
 }
 
-// FitRight shortens s to n runes, keeping the head and marking the cut with "…".
+// FitRight shortens s to n cells, keeping the head and marking the cut with "…".
 func FitRight(s string, n int) string {
-	if n <= 1 {
+	if n <= 1 || Width(s) <= n {
 		return s
 	}
-	runes := []rune(s)
-	if len(runes) <= n {
-		return s
-	}
-	return string(runes[:n-1]) + "…"
+	return ansi.Truncate(s, n, "…")
 }
 
-// Pad right-pads s with spaces to w runes, cutting it when longer.
-func Pad(s string, w int) string {
-	runes := []rune(s)
-	if len(runes) >= w {
-		return string(runes[:w])
+// FitMiddle shortens s to n cells, keeping its head and, longer, its tail,
+// with "…" in between: for a sentence whose end matters as much as its start.
+func FitMiddle(s string, n int) string {
+	w := Width(s)
+	if n <= 2 || w <= n {
+		return s
 	}
-	return s + strings.Repeat(" ", w-len(runes))
+	head := (n - 1) / 3
+	return ansi.Truncate(s, head, "") + FitLeft(s, n-head)
+}
+
+// Pad right-pads s with spaces to exactly w cells, cutting it when longer.
+func Pad(s string, w int) string {
+	if Width(s) > w {
+		s = ansi.Truncate(s, w, "")
+	}
+	return s + strings.Repeat(" ", max(w-Width(s), 0))
 }
 
 // PadStyled right-pads an already styled s to w cells.
@@ -64,7 +75,7 @@ func PadStyled(s string, w int) string {
 	return s
 }
 
-// Wrap breaks s into lines of at most width runes, at spaces where it can and
+// Wrap breaks s into lines of at most width cells, at spaces where it can and
 // mid-word where a word is longer than a line. Newlines in s are kept.
 func Wrap(s string, width int) []string {
 	if width <= 0 {
@@ -77,35 +88,33 @@ func Wrap(s string, width int) []string {
 			lines = append(lines, "")
 			continue
 		}
-		var line []rune
+		line, lw := "", 0
+		flush := func() {
+			lines = append(lines, line)
+			line, lw = "", 0
+		}
 		for _, word := range words {
-			wr := []rune(word)
-			for len(wr) > 0 {
-				space := width - len(line)
-				if len(line) > 0 {
-					space--
-				}
-				if space <= 0 {
-					lines = append(lines, string(line))
-					line = nil
-				}
+			for word != "" {
+				ww := Width(word)
 				switch {
-				case len(line) == 0 && len(wr) <= width:
-					line, wr = append(line, wr...), nil
-				case len(line) == 0:
-					lines = append(lines, string(wr[:width]))
-					wr = wr[width:]
-				case len(wr) <= space:
-					line = append(append(line, ' '), wr...)
-					wr = nil
+				case lw == 0 && ww <= width:
+					line, lw, word = word, ww, ""
+				case lw == 0:
+					head := ansi.Truncate(word, width, "")
+					if head == "" { // a two-cell character in a one-cell line
+						head = string([]rune(word)[:1])
+					}
+					lines = append(lines, head)
+					word = word[len(head):]
+				case lw+1+ww <= width:
+					line, lw, word = line+" "+word, lw+1+ww, ""
 				default:
-					lines = append(lines, string(line))
-					line = nil
+					flush()
 				}
 			}
 		}
-		if len(line) > 0 {
-			lines = append(lines, string(line))
+		if lw > 0 {
+			flush()
 		}
 	}
 	return lines

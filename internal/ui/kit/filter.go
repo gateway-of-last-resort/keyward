@@ -85,7 +85,7 @@ func (f Filter) Line(width int) string {
 		return Label("/") + " " + InputView(f.input, f.off, fieldWidth(width))
 	case f.query != "":
 		const tail = "   (/ to edit · esc clear)"
-		room := width - len("filter: ") - len([]rune(tail))
+		room := width - len("filter: ") - Width(tail)
 		return Faint("filter: " + FitLeft(StripControl(f.query), max(room, 8)) + tail)
 	}
 	return ""
