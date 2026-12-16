@@ -155,12 +155,13 @@ func (m Model) hintsBar() []string {
 	style := statusBarStyle
 	var line string
 	switch {
-	case m.busy != "":
-		line = "working, ctrl+c quits"
 	case m.confirm != nil:
-		// The answer keys read together with the question above them.
+		// The answer keys read together with the question above them, even
+		// over a running operation (ctrl+c asks about unsaved config there).
 		style = warnMsgStyle
 		line = kit.Hints([]key.Binding{kit.KeyYes.Bind(m.confirm.yes), kit.KeyNo.Bind(cmp.Or(m.confirm.no, "cancel"))}, nil, w-1)
+	case m.busy != "":
+		line = "working, ctrl+c quits"
 	case m.helpOpen:
 		line = kit.Hints([]key.Binding{kit.KeyBack.Bind("close")}, nil, w-1)
 	case m.active == ScreenSetup:

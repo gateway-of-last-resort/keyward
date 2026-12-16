@@ -492,6 +492,9 @@ func TestQuestion_OverBusyAndTooSmall(t *testing.T) {
 		if quits(cmd) || !strings.Contains(m.View(), "unsaved changes") {
 			t.Fatalf("the quit question must replace the spinner:\n%s", m.View())
 		}
+		if hints := stripANSI(strings.Join(m.hintsBar(), "\n")); !strings.Contains(hints, "y quit") || strings.Contains(hints, "working") {
+			t.Fatalf("the hints must answer the question, not the operation: %q", hints)
+		}
 		if _, cmd = update(m, k("y")); !quits(cmd) {
 			t.Fatal("y quits even while the operation runs")
 		}
