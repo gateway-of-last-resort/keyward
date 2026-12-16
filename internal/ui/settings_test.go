@@ -86,7 +86,7 @@ func TestSettings_ChangePassValidation(t *testing.T) {
 		{"no new password", []string{"old", "enter", "enter", "enter", "enter"},
 			string(app.FieldNewPassword), "new password must not be empty"},
 		{"mismatch", []string{"old", "enter", "aaa", "enter", "bbb", "enter", "enter"},
-			fieldConfirmPassword, "passwords do not match"},
+			settingsFieldConfirm, "passwords do not match"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -97,7 +97,7 @@ func TestSettings_ChangePassValidation(t *testing.T) {
 			if got := m.form.Error(tc.field); got != tc.want || m.form.Focused() != tc.field {
 				t.Errorf("error under %s = %q (focus on %s), want %q", tc.field, got, m.form.Focused(), tc.want)
 			}
-			if got := m.form.Value(fieldConfirmPassword); tc.field == fieldConfirmPassword && got != "" {
+			if got := m.form.Value(settingsFieldConfirm); tc.field == settingsFieldConfirm && got != "" {
 				t.Errorf("the confirmation should be cleared after a mismatch, got %q", got)
 			}
 		})
@@ -110,7 +110,7 @@ func TestSettings_ChangePassCancelClearsSecrets(t *testing.T) {
 	if _, ok := runCmd(cmd).(popMsg); !ok {
 		t.Fatalf("esc should close the form, got %#v", runCmd(cmd))
 	}
-	for _, id := range []string{string(app.FieldCurrentPassword), string(app.FieldNewPassword), fieldConfirmPassword} {
+	for _, id := range []string{string(app.FieldCurrentPassword), string(app.FieldNewPassword), settingsFieldConfirm} {
 		if m.form.Value(id) != "" {
 			t.Errorf("%s kept its value", id)
 		}
@@ -136,7 +136,7 @@ func TestSettings_ChangePassword(t *testing.T) {
 		t.Fatalf("wrong password: error %q, focus %q, value %q",
 			form.Error(current), form.Focused(), form.Value(current))
 	}
-	if form.Value(string(app.FieldNewPassword)) != "new" || form.Value(fieldConfirmPassword) != "new" {
+	if form.Value(string(app.FieldNewPassword)) != "new" || form.Value(settingsFieldConfirm) != "new" {
 		t.Error("a wrong current password should not throw the new one away")
 	}
 

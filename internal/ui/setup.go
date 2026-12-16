@@ -14,7 +14,12 @@ import (
 
 // ── The screens before the vault is open ─────────────────────────────────────
 
-const fieldMasterPassword = "master-password"
+// The form fields that no app.Field names.
+const (
+	setupFieldPassword = "master-password"
+	setupFieldConfirm  = "confirm-password"
+	setupFieldSubmit   = "submit"
+)
 
 // entryWidth is the width of the centred form on these two screens.
 const entryWidth = 56
@@ -67,9 +72,9 @@ func newSetupModel(vaultDir, masterKeyPath string) setupModel {
 		vaultDir:      vaultDir,
 		masterKeyPath: masterKeyPath,
 		form: kit.NewForm("",
-			kit.PasswordField(fieldMasterPassword, "Master password", "choose a strong password"),
-			kit.PasswordField(fieldConfirmPassword, "Confirm", "repeat it"),
-			kit.Button(fieldSubmit, "Create vault"),
+			kit.PasswordField(setupFieldPassword, "Master password", "choose a strong password"),
+			kit.PasswordField(setupFieldConfirm, "Confirm", "repeat it"),
+			kit.Button(setupFieldSubmit, "Create vault"),
 		).CenterButton(),
 	}
 }
@@ -78,7 +83,7 @@ func (m setupModel) update(msg tea.Msg) (setupModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case vaultErrMsg:
 		m.submitting = false
-		m.form = m.form.ClearSecrets().Focus(fieldMasterPassword)
+		m.form = m.form.ClearSecrets().Focus(setupFieldPassword)
 		return m, showStatus(statusError, msg.err.Error())
 	case tea.KeyMsg:
 		if m.submitting {
@@ -94,12 +99,12 @@ func (m setupModel) update(msg tea.Msg) (setupModel, tea.Cmd) {
 }
 
 func (m setupModel) submit() (setupModel, tea.Cmd) {
-	pass := m.form.Value(fieldMasterPassword)
+	pass := m.form.Value(setupFieldPassword)
 	switch {
 	case pass == "":
-		m.form = m.form.SetError(fieldMasterPassword, "password must not be empty")
-	case pass != m.form.Value(fieldConfirmPassword):
-		m.form = m.form.Set(fieldConfirmPassword, "").SetError(fieldConfirmPassword, "passwords do not match")
+		m.form = m.form.SetError(setupFieldPassword, "password must not be empty")
+	case pass != m.form.Value(setupFieldConfirm):
+		m.form = m.form.Set(setupFieldConfirm, "").SetError(setupFieldConfirm, "passwords do not match")
 	default:
 		vaultDir, masterKeyPath := m.vaultDir, m.masterKeyPath
 		m.submitting = true
@@ -122,7 +127,7 @@ func (m setupModel) view() string {
 
 func (m setupModel) bindings() []key.Binding {
 	enter := "next"
-	if m.form.Focused() == fieldSubmit {
+	if m.form.Focused() == setupFieldSubmit {
 		enter = "create vault"
 	}
 	return []key.Binding{kit.KeyFields.Bind("field"), kit.KeySubmit.Bind(enter), quitBinding()}
@@ -144,8 +149,8 @@ func newUnlockModel(vaultDir, masterKeyPath string) unlockModel {
 		vaultDir:      vaultDir,
 		masterKeyPath: masterKeyPath,
 		form: kit.NewForm("",
-			kit.PasswordField(fieldMasterPassword, "Master password", ""),
-			kit.Button(fieldSubmit, "Unlock"),
+			kit.PasswordField(setupFieldPassword, "Master password", ""),
+			kit.Button(setupFieldSubmit, "Unlock"),
 		).CenterButton(),
 	}
 }
@@ -154,9 +159,9 @@ func (m unlockModel) update(msg tea.Msg) (unlockModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case vaultErrMsg:
 		m.unlocking = false
-		m.form = m.form.ClearSecrets().Focus(fieldMasterPassword)
+		m.form = m.form.ClearSecrets().Focus(setupFieldPassword)
 		if errors.Is(msg.err, crypto.ErrWrongPassword) {
-			m.form = m.form.SetError(fieldMasterPassword, "wrong master password")
+			m.form = m.form.SetError(setupFieldPassword, "wrong master password")
 			return m, nil
 		}
 		return m, showStatus(statusError, msg.err.Error())
@@ -164,7 +169,7 @@ func (m unlockModel) update(msg tea.Msg) (unlockModel, tea.Cmd) {
 		if m.unlocking {
 			return m, nil
 		}
-		if kit.KeySubmit.Is(msg) && m.form.Focused() == fieldMasterPassword {
+		if kit.KeySubmit.Is(msg) && m.form.Focused() == setupFieldPassword {
 			return m.submit()
 		}
 	}
@@ -177,9 +182,9 @@ func (m unlockModel) update(msg tea.Msg) (unlockModel, tea.Cmd) {
 }
 
 func (m unlockModel) submit() (unlockModel, tea.Cmd) {
-	pass := m.form.Value(fieldMasterPassword)
+	pass := m.form.Value(setupFieldPassword)
 	if pass == "" {
-		m.form = m.form.SetError(fieldMasterPassword, "password must not be empty")
+		m.form = m.form.SetError(setupFieldPassword, "password must not be empty")
 		return m, nil
 	}
 

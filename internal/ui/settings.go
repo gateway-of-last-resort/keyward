@@ -353,8 +353,8 @@ func (s *themeSaver) save(vaultDir, name string) tea.Cmd {
 
 // The form fields that no app.Field names.
 const (
-	fieldConfirmPassword = "confirm-password"
-	fieldSubmit          = "submit"
+	settingsFieldConfirm = "confirm-password"
+	settingsFieldSubmit  = "submit"
 )
 
 // settingsPasswordChangedMsg is emitted on successful password change.
@@ -375,8 +375,8 @@ func newPasswordModel(masterKeyPath string) passwordModel {
 		form: kit.NewForm("Change master password",
 			kit.PasswordField(string(app.FieldCurrentPassword), "Current", ""),
 			kit.PasswordField(string(app.FieldNewPassword), "New", ""),
-			kit.PasswordField(fieldConfirmPassword, "Confirm", ""),
-			kit.Button(fieldSubmit, "Change password"),
+			kit.PasswordField(settingsFieldConfirm, "Confirm", ""),
+			kit.Button(settingsFieldSubmit, "Change password"),
 		),
 	}
 }
@@ -415,8 +415,8 @@ func (m passwordModel) submit() (passwordModel, tea.Cmd) {
 		m.form = m.form.SetError(string(app.FieldCurrentPassword), "current password must not be empty")
 	case next == "":
 		m.form = m.form.SetError(string(app.FieldNewPassword), "new password must not be empty")
-	case next != m.form.Value(fieldConfirmPassword):
-		m.form = m.form.Set(fieldConfirmPassword, "").SetError(fieldConfirmPassword, "passwords do not match")
+	case next != m.form.Value(settingsFieldConfirm):
+		m.form = m.form.Set(settingsFieldConfirm, "").SetError(settingsFieldConfirm, "passwords do not match")
 	default:
 		masterKeyPath := m.masterKeyPath
 		m.changing = true

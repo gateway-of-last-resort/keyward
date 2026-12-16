@@ -48,18 +48,18 @@ func TestRotate_EmptyPassphraseAsksOnce(t *testing.T) {
 		if busyLabel(cmd) == "" {
 			t.Fatal("matching passphrases should rotate at once")
 		}
-		if m.form.Value(fieldPassphrase) != "" || m.form.Value(fieldConfirm) != "" {
+		if m.form.Value(detailFieldPassphrase) != "" || m.form.Value(detailFieldConfirm) != "" {
 			t.Fatal("the form still holds the passphrase")
 		}
 	})
 
 	t.Run("a mismatch starts over", func(t *testing.T) {
 		m, cmd := formKeys(newRotateForm(usableKey, nil), "enter", "one", "enter", "two", "enter", "enter")
-		if cmd != nil || m.form.Error(fieldPassphrase) != "passphrases do not match" {
-			t.Fatalf("want an error and nothing run, got %q", m.form.Error(fieldPassphrase))
+		if cmd != nil || m.form.Error(detailFieldPassphrase) != "passphrases do not match" {
+			t.Fatalf("want an error and nothing run, got %q", m.form.Error(detailFieldPassphrase))
 		}
-		if m.form.Value(fieldPassphrase) != "" || m.form.Value(fieldConfirm) != "" ||
-			m.form.Focused() != fieldPassphrase {
+		if m.form.Value(detailFieldPassphrase) != "" || m.form.Value(detailFieldConfirm) != "" ||
+			m.form.Focused() != detailFieldPassphrase {
 			t.Fatalf("both fields should be empty, with the focus on the first: %q", m.form.Focused())
 		}
 	})

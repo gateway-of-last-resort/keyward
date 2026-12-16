@@ -395,7 +395,7 @@ func TestDetail_MetadataKeepsTagsItDoesNotOffer(t *testing.T) {
 
 func TestDetail_EnterInNoteStartsALine(t *testing.T) {
 	form, _ := formKeys(newMetaForm(usableKey, nil), "down", "one", "enter", "two")
-	if got := form.form.Value(fieldNote); got != "one\ntwo" || form.form.Focused() != fieldNote {
+	if got := form.form.Value(detailFieldNote); got != "one\ntwo" || form.form.Focused() != detailFieldNote {
 		t.Errorf("note = %q with focus on %q", got, form.form.Focused())
 	}
 }

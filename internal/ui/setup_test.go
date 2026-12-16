@@ -51,8 +51,8 @@ func TestSetup_Validation(t *testing.T) {
 		field string
 		want  string
 	}{
-		{"nothing typed", []string{"enter", "enter", "enter"}, fieldMasterPassword, "password must not be empty"},
-		{"mismatch", []string{"hunter2", "tab", "nope", "enter", "enter"}, fieldConfirmPassword, "passwords do not match"},
+		{"nothing typed", []string{"enter", "enter", "enter"}, setupFieldPassword, "password must not be empty"},
+		{"mismatch", []string{"hunter2", "tab", "nope", "enter", "enter"}, setupFieldConfirm, "passwords do not match"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -64,7 +64,7 @@ func TestSetup_Validation(t *testing.T) {
 			if got := form.Error(tc.field); got != tc.want || form.Focused() != tc.field {
 				t.Errorf("error under %s = %q (focus on %s), want %q", tc.field, got, form.Focused(), tc.want)
 			}
-			if tc.field == fieldConfirmPassword && form.Value(fieldConfirmPassword) != "" {
+			if tc.field == setupFieldConfirm && form.Value(setupFieldConfirm) != "" {
 				t.Error("the confirmation should be cleared after a mismatch")
 			}
 			if !strings.Contains(stripANSI(m.View()), "✗ "+tc.want) {
@@ -77,12 +77,12 @@ func TestSetup_Validation(t *testing.T) {
 func TestSetup_KeysAndHints(t *testing.T) {
 	m := entryModel(t, "")
 	for _, step := range []struct{ key, focus, enter string }{
-		{"tab", fieldConfirmPassword, "enter next"},
-		{"shift+tab", fieldMasterPassword, "enter next"},
-		{"down", fieldConfirmPassword, "enter next"},
-		{"enter", fieldSubmit, "enter create vault"},
-		{"up", fieldConfirmPassword, "enter next"},
-		{"esc", fieldConfirmPassword, "enter next"},
+		{"tab", setupFieldConfirm, "enter next"},
+		{"shift+tab", setupFieldPassword, "enter next"},
+		{"down", setupFieldConfirm, "enter next"},
+		{"enter", setupFieldSubmit, "enter create vault"},
+		{"up", setupFieldConfirm, "enter next"},
+		{"esc", setupFieldConfirm, "enter next"},
 	} {
 		m, _ = send(m, step.key)
 		hints := hintsOf(m.setupView.bindings())
@@ -97,7 +97,7 @@ func TestSetup_KeysAndHints(t *testing.T) {
 
 func TestSetup_CreatesVault(t *testing.T) {
 	m, cmd := send(entryModel(t, ""), "secret", "enter", "secret", "enter", "enter")
-	if !m.setupView.submitting || m.setupView.form.Value(fieldMasterPassword) != "" {
+	if !m.setupView.submitting || m.setupView.form.Value(setupFieldPassword) != "" {
 		t.Fatal("submitting should mark the work as running and drop the password from the form")
 	}
 	if _, again := send(m, "enter"); again != nil {
@@ -126,15 +126,15 @@ func TestSetup_FailureGoesToMessageArea(t *testing.T) {
 	if m.active != ScreenSetup || m.status.level != statusError || m.status.text == "" {
 		t.Fatalf("screen = %v, status = %+v", m.active, m.status)
 	}
-	if m.setupView.submitting || m.setupView.form.Focused() != fieldMasterPassword {
+	if m.setupView.submitting || m.setupView.form.Focused() != setupFieldPassword {
 		t.Error("the form should be ready for another try")
 	}
 }
 
 func TestUnlock_EmptyPassword(t *testing.T) {
 	m, cmd := send(entryModel(t, "secret"), "enter")
-	if cmd != nil || m.unlockView.form.Error(fieldMasterPassword) != "password must not be empty" {
-		t.Fatalf("error = %q, cmd = %#v", m.unlockView.form.Error(fieldMasterPassword), runCmd(cmd))
+	if cmd != nil || m.unlockView.form.Error(setupFieldPassword) != "password must not be empty" {
+		t.Fatalf("error = %q, cmd = %#v", m.unlockView.form.Error(setupFieldPassword), runCmd(cmd))
 	}
 }
 
@@ -149,7 +149,7 @@ func TestUnlock_WrongThenRightPassword(t *testing.T) {
 		t.Fatalf("want the error under an empty field:\n%s", view)
 	}
 	m, _ = send(m, "s")
-	if m.unlockView.form.Error(fieldMasterPassword) != "" {
+	if m.unlockView.form.Error(setupFieldPassword) != "" {
 		t.Error("typing should clear the error")
 	}
 	m = open(t, m, "ecret", "enter")

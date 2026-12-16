@@ -15,13 +15,13 @@ import (
 
 // Field IDs. An app.FieldError naming one of them shows under that field.
 const (
-	fieldComment      = "comment"
-	fieldPassphrase   = "passphrase"
-	fieldConfirm      = "confirm"
-	fieldTags         = "tags"
-	fieldOtherTags    = "other-tags"
-	fieldNote         = "note"
-	fieldDetailSubmit = "submit"
+	detailFieldComment    = "comment"
+	detailFieldPassphrase = "passphrase"
+	detailFieldConfirm    = "confirm"
+	detailFieldTags       = "tags"
+	detailFieldOtherTags  = "other-tags"
+	detailFieldNote       = "note"
+	detailFieldSubmit     = "submit"
 )
 
 var predefinedTags = []string{"work", "personal", "server", "deploy", "git", "backup"}
@@ -70,10 +70,10 @@ type rotateFormModel struct {
 
 func newRotateForm(k keys.Key, meta *storage.KeyMetadata) rotateFormModel {
 	m := rotateFormModel{key: k, formLayer: formLayer{kit.NewForm(detailFormTitle("Rotate key", k),
-		kit.TextField(fieldComment, "Comment", "key comment", kit.StripControl(k.Comment)),
-		kit.PasswordField(fieldPassphrase, "Passphrase", "new passphrase, empty for none"),
-		kit.PasswordField(fieldConfirm, "Confirm", "repeat the passphrase"),
-		kit.Button(fieldDetailSubmit, "Rotate key"),
+		kit.TextField(detailFieldComment, "Comment", "key comment", kit.StripControl(k.Comment)),
+		kit.PasswordField(detailFieldPassphrase, "Passphrase", "new passphrase, empty for none"),
+		kit.PasswordField(detailFieldConfirm, "Confirm", "repeat the passphrase"),
+		kit.Button(detailFieldSubmit, "Rotate key"),
 	)}}
 	if meta != nil {
 		m.tags, m.note = meta.Tags, meta.Note
@@ -85,7 +85,7 @@ func (m rotateFormModel) handle(msg tea.Msg) (screen, tea.Cmd) {
 	if done, ok := msg.(detailResultMsg); ok {
 		if failed, ok := done.result.(errMsg); ok {
 			// The secrets are gone, so typing starts over at the first of them.
-			m.form = m.form.Focus(fieldPassphrase)
+			m.form = m.form.Focus(detailFieldPassphrase)
 			return m, func() tea.Msg { return failed }
 		}
 		return m, detailDone(done.result)
@@ -108,18 +108,18 @@ func (m rotateFormModel) handle(msg tea.Msg) (screen, tea.Cmd) {
 }
 
 func (m rotateFormModel) submit() (screen, tea.Cmd) {
-	pass := m.form.Value(fieldPassphrase)
-	if pass != m.form.Value(fieldConfirm) {
+	pass := m.form.Value(detailFieldPassphrase)
+	if pass != m.form.Value(detailFieldConfirm) {
 		m.warned = false
-		m.form = m.form.ClearErrors().ClearSecrets().SetError(fieldPassphrase, "passphrases do not match")
+		m.form = m.form.ClearErrors().ClearSecrets().SetError(detailFieldPassphrase, "passphrases do not match")
 		return m, nil
 	}
 	if pass == "" && !m.warned {
 		m.warned = true
-		m.form = m.form.SetWarning(fieldDetailSubmit, "the key will be unencrypted, enter again to rotate")
+		m.form = m.form.SetWarning(detailFieldSubmit, "the key will be unencrypted, enter again to rotate")
 		return m, nil
 	}
-	cmd := rotateKeyCmd(m.key, m.tags, m.note, m.form.Value(fieldComment), pass)
+	cmd := rotateKeyCmd(m.key, m.tags, m.note, m.form.Value(detailFieldComment), pass)
 	m.warned = false
 	m.form = m.form.ClearSecrets().ClearErrors()
 	return m, runBusy("rotating "+detailName(m.key), detailResult(cmd))
@@ -167,13 +167,13 @@ func newMetaForm(k keys.Key, meta *storage.KeyMetadata) metaFormModel {
 		}
 		note = meta.Note
 	}
-	other := kit.InfoField(fieldOtherTags, "Other tags", kit.StripControl(strings.Join(m.other, ", ")))
+	other := kit.InfoField(detailFieldOtherTags, "Other tags", kit.StripControl(strings.Join(m.other, ", ")))
 	m.formLayer = formLayer{kit.NewForm(detailFormTitle("Tags and note", k),
-		kit.TagsField(fieldTags, "Tags", predefinedTags, picked),
+		kit.TagsField(detailFieldTags, "Tags", predefinedTags, picked),
 		other,
-		kit.AreaField(fieldNote, "Note", "add a note...", note),
-		kit.Button(fieldDetailSubmit, "Save"),
-	).Show(fieldOtherTags, len(m.other) > 0)}
+		kit.AreaField(detailFieldNote, "Note", "add a note...", note),
+		kit.Button(detailFieldSubmit, "Save"),
+	).Show(detailFieldOtherTags, len(m.other) > 0)}
 	return m
 }
 
@@ -186,8 +186,8 @@ func (m metaFormModel) handle(msg tea.Msg) (screen, tea.Cmd) {
 	case kit.FormSubmit:
 		return m, detailDone(keyMetaUpdatedMsg{
 			key:  m.key,
-			tags: append(m.form.Tags(fieldTags), m.other...),
-			note: strings.TrimSpace(m.form.Value(fieldNote)),
+			tags: append(m.form.Tags(detailFieldTags), m.other...),
+			note: strings.TrimSpace(m.form.Value(detailFieldNote)),
 		})
 	}
 	return m, cmd
