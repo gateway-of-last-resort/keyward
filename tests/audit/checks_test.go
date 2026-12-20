@@ -652,6 +652,10 @@ func TestAudit_LeftoverFiles(t *testing.T) {
 	for _, r := range audit.Run(nil, nil, dir).Results {
 		if r.Message == "Leftover file from an interrupted operation" {
 			got = append(got, filepath.Base(r.KeyPath))
+			hasRm := strings.Contains(r.Fix, "rm "+r.KeyPath)
+			if hasRm == (runtime.GOOS == "windows") {
+				t.Errorf("fix on %s: %q", runtime.GOOS, r.Fix)
+			}
 		}
 	}
 	if strings.Join(got, ",") != ".tmp-123,config.pre-restore,id_work.rotate-tmp" {

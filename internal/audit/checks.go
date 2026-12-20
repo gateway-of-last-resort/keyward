@@ -491,12 +491,17 @@ func newCheckLeftoverFiles(dir string) SystemCheck {
 				continue
 			}
 			path := filepath.Join(dir, e.Name())
+			fix := "Check what it holds, then remove it: rm " + path
+			if runtime.GOOS == "windows" {
+				// cmd.exe has no rm and does not expand the ~ the TUI shows.
+				fix = "Check what it holds, then remove it"
+			}
 			results = append(results, AuditResult{
 				KeyPath:  path,
 				Severity: Info,
 				Category: CategorySystem,
 				Message:  "Leftover file from an interrupted operation",
-				Fix:      "Check what it holds, then remove it: rm " + path,
+				Fix:      fix,
 			})
 		}
 		return results
