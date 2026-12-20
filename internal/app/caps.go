@@ -41,6 +41,15 @@ func AgentState() Agent {
 	return Agent{Available: true, Loaded: loaded}
 }
 
+// ConsoleHost reports whether the TUI draws in the classic Windows console
+// (conhost) rather than in Windows Terminal or another terminal emulator, which
+// set WT_SESSION or TERM_PROGRAM. The console moves the cursor per code point,
+// not per grapheme cluster, and its default font has no braille or thin block
+// glyphs.
+func ConsoleHost() bool {
+	return runtime.GOOS == "windows" && os.Getenv("WT_SESSION") == "" && os.Getenv("TERM_PROGRAM") == ""
+}
+
 // ClipboardKind is how text reaches the clipboard.
 type ClipboardKind int
 

@@ -10,10 +10,12 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/gateway-of-last-resort/keyward/internal/app"
 	"github.com/gateway-of-last-resort/keyward/internal/audit"
 	"github.com/gateway-of-last-resort/keyward/internal/keys"
+	"github.com/gateway-of-last-resort/keyward/internal/ui/kit"
 )
 
 func TestNav_TabCyclesForward(t *testing.T) {
@@ -604,5 +606,33 @@ func TestFilter_NotOnAnEmptyList(t *testing.T) {
 				t.Error("the hints offer a filter over an empty list")
 			}
 		})
+	}
+}
+
+// A terminal that measures rune by rune must get no cluster whose width depends
+// on it, and the classic Windows console no cluster of several runes at all:
+// either moves its cursor further than the layout counted and the rows wrap.
+func TestFrame_ClustersEveryTerminalDraws(t *testing.T) {
+	w := edgeNewWorld(t, "")
+	w.key(t, "x_cafe\u0301", "\u2764\ufe0f \U0001F44D\U0001F3FD")
+	w.key(t, "x_\U0001F468\u200d\U0001F469\u200d\U0001F467", "\U0001F1E9\U0001F1EA")
+	for _, size := range [][2]int{{80, 24}, {140, 40}} {
+		m := w.open(t, size[0], size[1], nil)
+		frame := m.View()
+		if strings.Contains(frame, "\u200d") || kit.PortableClusters(frame) != frame {
+			t.Errorf("%dx%d: the frame holds clusters whose width depends on the terminal", size[0], size[1])
+		}
+		if kit.ConsoleSafe(frame) == frame {
+			t.Fatalf("%dx%d: nothing in the frame for the console to rewrite", size[0], size[1])
+		}
+		frame = m.OnConsoleHost().View()
+		if kit.ConsoleSafe(frame) != frame {
+			t.Errorf("%dx%d: the console frame still holds what the console cannot draw", size[0], size[1])
+		}
+		for i, l := range strings.Split(frame, "\n") {
+			if got := ansi.StringWidth(l); got != size[0] {
+				t.Errorf("%dx%d line %d is %d cells: %q", size[0], size[1], i, got, stripANSI(l))
+			}
+		}
 	}
 }

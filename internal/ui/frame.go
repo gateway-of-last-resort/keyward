@@ -27,6 +27,13 @@ func (m Model) tooSmall() bool {
 
 // View satisfies tea.Model.
 func (m Model) View() string {
+	if m.consoleHost {
+		return kit.ConsoleSafe(m.frame())
+	}
+	return kit.PortableClusters(m.frame())
+}
+
+func (m Model) frame() string {
 	if m.tooSmall() {
 		return m.tooSmallView()
 	}

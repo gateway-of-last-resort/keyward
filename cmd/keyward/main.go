@@ -8,6 +8,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/gateway-of-last-resort/keyward/internal/app"
 	"github.com/gateway-of-last-resort/keyward/internal/audit"
 	"github.com/gateway-of-last-resort/keyward/internal/cli"
 	"github.com/gateway-of-last-resort/keyward/internal/ui"
@@ -84,6 +85,9 @@ func main() {
 
 	ui.Version = version // show the build version in the Settings footer
 	m := ui.New(env.Keys, env.Cfg, report, env.SSHDir, env.VaultDir)
+	if app.ConsoleHost() {
+		m = m.OnConsoleHost()
+	}
 	p := tea.NewProgram(m, tea.WithAltScreen())
 	if _, err := p.Run(); err != nil {
 		fatal(err)

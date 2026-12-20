@@ -95,6 +95,8 @@ type Model struct {
 	spinner   spinner.Model
 	helpOpen  bool
 
+	consoleHost bool // see OnConsoleHost
+
 	// fingerprints currently loaded in the ssh-agent (empty if none/no agent)
 	agentLoaded map[string]bool
 	agent       app.Agent
@@ -147,6 +149,14 @@ func New(k []keys.Key, cfg *config.Config, report audit.AuditReport, sshDir, vau
 	m.knownHosts = newKnownHostsModel(nil, sshDir, app.KnownHostsPath(sshDir))
 	m.backupView = newBackupModel(sshDir, vaultDir, nil)
 	m.settingsView = newSettingsModel(masterKeyPath, sshDir, vaultDir)
+	return m
+}
+
+// OnConsoleHost adapts m to the classic Windows console (app.ConsoleHost):
+// every frame goes through kit.ConsoleSafe and the spinner is drawn in ASCII.
+func (m Model) OnConsoleHost() Model {
+	m.consoleHost = true
+	m.spinner.Spinner = spinner.Spinner{Frames: []string{"| ", "/ ", "- ", "\\ "}, FPS: spinner.Dot.FPS}
 	return m
 }
 
@@ -436,7 +446,7 @@ func (m Model) copyCmd(msg copyMsg) tea.Cmd {
 		}
 		text := msg.what + " copied to clipboard"
 		if kind == app.ClipboardTerminal {
-			text += " (through the terminal)"
+			text = msg.what + " sent to the terminal to copy (OSC 52, some terminals ignore it)"
 		}
 		return statusMsg{level: statusSuccess, text: text}
 	}
