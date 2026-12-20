@@ -306,7 +306,7 @@ func withSecondTheme(t *testing.T, names ...string) {
 		names = []string{"other"}
 	}
 	for _, name := range names {
-		other := kit.OG
+		other := kit.DefaultTheme
 		other.Name = name
 		kit.Themes = append(kit.Themes, other)
 	}
@@ -322,7 +322,7 @@ func TestSettings_ThemeChoice(t *testing.T) {
 		t.Errorf("hints on the theme row = %q", got)
 	}
 	for _, step := range []struct{ key, want string }{
-		{"right", "other"}, {"right", "og"}, {"left", "other"}, {"enter", "og"}, {"space", "other"},
+		{"right", "other"}, {"right", "default"}, {"left", "other"}, {"enter", "default"}, {"space", "other"},
 	} {
 		next, cmd := m.update(k(step.key))
 		m = next
@@ -343,10 +343,10 @@ func TestSettings_ThemeChoice(t *testing.T) {
 func TestSettings_ThemeSaveOrder(t *testing.T) {
 	vaultDir := t.TempDir()
 	s := &themeSaver{}
-	first, second := s.save(vaultDir, "other"), s.save(vaultDir, "og")
+	first, second := s.save(vaultDir, "other"), s.save(vaultDir, "default")
 	second()
 	first()
-	if got := app.LoadPrefs(vaultDir).Theme; got != "og" {
+	if got := app.LoadPrefs(vaultDir).Theme; got != "default" {
 		t.Errorf("saved theme = %q, want the last one chosen", got)
 	}
 }

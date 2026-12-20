@@ -39,9 +39,9 @@ type Theme struct {
 	ScoreLow, ScoreMid, ScoreHigh lipgloss.Color
 }
 
-// OG is keyward's original palette, made for a near-black background.
-var OG = Theme{
-	Name:       "og",
+// DefaultTheme is keyward's original palette, made for a near-black background.
+var DefaultTheme = Theme{
+	Name:       "default",
 	Text:       "#E0E0E8",
 	Faint:      "#4A4A5A",
 	Comment:    "#6B6B80",
@@ -66,7 +66,7 @@ var OG = Theme{
 
 // Themes lists the themes in the order Settings offers them; the first is the
 // default.
-var Themes = []Theme{OG}
+var Themes = []Theme{DefaultTheme}
 
 var current Theme
 

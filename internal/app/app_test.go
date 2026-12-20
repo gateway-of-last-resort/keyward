@@ -339,13 +339,13 @@ func TestLoad(t *testing.T) {
 // way round: each writer changes only its own field.
 func TestUpdatePrefs_ThemeAndSSHDirCoexist(t *testing.T) {
 	vaultDir := t.TempDir()
-	if err := UpdatePrefs(vaultDir, func(p *storage.Prefs) { p.Theme = "og" }); err != nil {
+	if err := UpdatePrefs(vaultDir, func(p *storage.Prefs) { p.Theme = "default" }); err != nil {
 		t.Fatal(err)
 	}
 	if err := UpdatePrefs(vaultDir, func(p *storage.Prefs) { p.SSHDir = "/b" }); err != nil {
 		t.Fatal(err)
 	}
-	if got := LoadPrefs(vaultDir); got.Theme != "og" || got.SSHDir != "/b" {
+	if got := LoadPrefs(vaultDir); got.Theme != "default" || got.SSHDir != "/b" {
 		t.Errorf("prefs = %+v", got)
 	}
 }

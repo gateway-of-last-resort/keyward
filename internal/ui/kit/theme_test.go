@@ -29,7 +29,7 @@ func TestNamed_FallsBackToDefault(t *testing.T) {
 	if got := Named("nope"); got.Name != Themes[0].Name {
 		t.Errorf("Named(nope) = %q, want %q", got.Name, Themes[0].Name)
 	}
-	if got := Named("og"); got.Name != "og" {
-		t.Errorf("Named(og) = %q", got.Name)
+	if got := Named("default"); got.Name != "default" {
+		t.Errorf("Named(default) = %q", got.Name)
 	}
 }
