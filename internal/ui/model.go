@@ -610,9 +610,14 @@ func (m Model) key(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m.quit()
 	}
-	// A question comes first: ctrl+c can open one over a running operation,
-	// and one stays open when the window shrinks below the minimum.
+	// Below the minimum a question waits unseen, so nothing may answer it;
+	// above, it comes first: ctrl+c can open one over a running operation.
 	switch {
+	case m.tooSmall():
+		if kit.KeyQuit.Is(msg) && m.quitsOnQ() {
+			return m, tea.Quit
+		}
+		return m, nil
 	case m.confirm != nil:
 		switch {
 		case kit.KeyYes.Is(msg):
@@ -629,11 +634,6 @@ func (m Model) key(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case m.busy != "":
-		return m, nil
-	case m.tooSmall():
-		if kit.KeyQuit.Is(msg) {
-			return m.quit()
-		}
 		return m, nil
 	case m.helpOpen:
 		if kit.KeyBack.Is(msg) || kit.KeyHelp.Is(msg) {
@@ -667,6 +667,12 @@ func (m Model) key(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 type quitMsg struct{}
 
 // quit exits, or first asks when the config editor holds unsaved edits.
+// quitsOnQ reports whether q would quit at once, with nothing to ask and no
+// operation running.
+func (m Model) quitsOnQ() bool {
+	return m.confirm == nil && m.busy == "" && (m.cfg == nil || !m.cfg.Modified)
+}
+
 func (m Model) quit() (Model, tea.Cmd) {
 	if m.cfg == nil || !m.cfg.Modified {
 		return m, tea.Quit

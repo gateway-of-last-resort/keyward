@@ -181,3 +181,24 @@ func TestEdge_QuestionsAboutWideNames(t *testing.T) {
 		edgeAssertTails(t, v.name, func() Model { return edgePathsIn(w.open(t, 80, 24, meta), "/home/me/.ssh") })
 	}
 }
+
+// Below 80x24 a question waits behind the notice: no key answers it unseen, and
+// it is back as it was once the window is large enough.
+func TestEdge_TooSmallHidesTheQuestion(t *testing.T) {
+	w := edgeStandard(t)
+	for _, q := range edgeQuestions() {
+		base := q.do(t, edgePathsIn(w.open(t, 80, 24, nil), "/home/me/.ssh"))
+		before := base.View()
+		for _, size := range [][2]int{{79, 23}, {60, 20}, {40, 12}, {80, 8}, {60, 8}, {40, 8}, {30, 10}} {
+			m := edgeResize(base, size[0], size[1])
+			for _, key := range []string{"y", "n", "esc", "q", "enter"} {
+				if next, cmd := m.Update(k(key)); cmd != nil || next.(Model).confirm == nil {
+					t.Errorf("%s at %dx%d: %s acted on the hidden question", q.name, size[0], size[1], key)
+				}
+			}
+			if m = edgeResize(m, 80, 24); m.View() != before {
+				t.Errorf("%s at %dx%d: the question did not come back as it was", q.name, size[0], size[1])
+			}
+		}
+	}
+}

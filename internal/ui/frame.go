@@ -73,16 +73,18 @@ func (m Model) viewTop() string {
 // tooSmallView asks for a larger window instead of drawing a broken frame.
 func (m Model) tooSmallView() string {
 	w := max(m.width-2, 1)
+	next := "make the window larger or press q to quit"
+	switch {
+	case m.confirm != nil:
+		next = "make the window larger to answer the question"
+	case !m.quitsOnQ():
+		next = "make the window larger to go on"
+	}
 	text := []string{
 		"",
 		fmt.Sprintf("terminal is %dx%d, keyward needs at least %dx%d", m.width, m.height, minWidth, minHeight),
-		"make the window larger or press q to quit",
+		next,
 		"",
-	}
-	// A question asked before the window shrank, or by q here, is answered
-	// here too.
-	if m.confirm != nil {
-		text = []string{"", kit.StripControl(m.confirm.question), kit.Hints(m.confirm.answerKeys(), nil, w-4), ""}
 	}
 	var lines []string
 	for _, t := range text {

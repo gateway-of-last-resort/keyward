@@ -449,15 +449,31 @@ func TestQuestion_OverBusyAndTooSmall(t *testing.T) {
 		return m
 	}
 
-	t.Run("q on the too-small screen asks about unsaved config, visibly", func(t *testing.T) {
+	t.Run("q on the too-small screen does nothing over unsaved config", func(t *testing.T) {
 		m := fullModel(t)
 		m.cfg.Modified = true
 		m, cmd := update(small(m), k("q"))
-		if quits(cmd) || !strings.Contains(m.View(), "unsaved changes") {
-			t.Fatalf("the question must show on the too-small screen:\n%s", m.View())
+		if quits(cmd) || m.confirm != nil || !strings.Contains(m.View(), "make the window larger to go on") {
+			t.Fatalf("q must neither quit nor ask an unseen question:\n%s", m.View())
 		}
-		if _, cmd = update(m, k("y")); !quits(cmd) {
-			t.Fatal("y answers it there")
+	})
+	t.Run("a question waits unseen behind the too-small screen", func(t *testing.T) {
+		m := applyUI(fullModel(t), askConfirm("delete id_x? This cannot be undone", "delete", tea.Quit))
+		m = small(m)
+		if v := m.View(); strings.Contains(v, "delete id_x") || !strings.Contains(v, "answer the question") {
+			t.Fatalf("the question must wait behind the notice:\n%s", v)
+		}
+		for _, key := range []string{"y", "n", "esc", "q"} {
+			if next, cmd := update(m, k(key)); cmd != nil || next.confirm == nil {
+				t.Fatalf("%s acted on a question that is not on screen", key)
+			}
+		}
+		m, _ = update(m, tea.WindowSizeMsg{Width: 80, Height: 24})
+		if !strings.Contains(m.View(), "delete id_x") {
+			t.Fatalf("the question must come back with the window:\n%s", m.View())
+		}
+		if _, cmd := update(m, k("y")); !quits(cmd) {
+			t.Fatal("y answers it once it is on screen")
 		}
 	})
 	t.Run("q on the too-small screen does nothing during an operation", func(t *testing.T) {
