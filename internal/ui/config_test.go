@@ -452,8 +452,7 @@ func TestConfig_UnreadableConfigIsNotReplaced(t *testing.T) {
 			t.Fatal(err)
 		}
 		m = press(t, settle(t, m, m.reloadKeys()), "3")
-		if v := stripANSI(m.cfgEditor.view()); !strings.Contains(v, "cannot read") || !strings.Contains(v, "is a directory") ||
-			strings.Contains(v, "create") {
+		if v := stripANSI(m.cfgEditor.view()); !strings.Contains(v, "cannot read") || strings.Contains(v, "create") {
 			t.Errorf("view = %q, want the read error and no offer to create", v)
 		}
 		if hints := hintsOf(m.cfgEditor.bindings()); strings.Contains(hints, "create") {

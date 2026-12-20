@@ -3,6 +3,7 @@ package ui
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -15,13 +16,14 @@ import (
 // The delete question names every file that goes, an unrecognised private
 // file included, and where they are.
 func TestDeleteKeyQuestion(t *testing.T) {
+	dir := kit.DisplayPath(filepath.Dir(filepath.FromSlash("/ssh/k")))
 	cases := []struct {
 		key  keys.Key
 		want string
 	}{
-		{keys.Key{PrivateKeyPath: "/ssh/work", PublicKeyPath: "/ssh/work.pub"}, "delete work and work.pub from /ssh?"},
-		{keys.Key{UnparsedPrivatePath: "/ssh/id_x", PublicKeyPath: "/ssh/id_x.pub"}, "delete id_x (not a recognized key) and id_x.pub from /ssh?"},
-		{keys.Key{PublicKeyPath: "/ssh/only.pub", IsPublicOnly: true}, "delete only.pub from /ssh?"},
+		{keys.Key{PrivateKeyPath: "/ssh/work", PublicKeyPath: "/ssh/work.pub"}, "delete work and work.pub from " + dir + "?"},
+		{keys.Key{UnparsedPrivatePath: "/ssh/id_x", PublicKeyPath: "/ssh/id_x.pub"}, "delete id_x (not a recognized key) and id_x.pub from " + dir + "?"},
+		{keys.Key{PublicKeyPath: "/ssh/only.pub", IsPublicOnly: true}, "delete only.pub from " + dir + "?"},
 	}
 	for _, c := range cases {
 		if got := deleteKeyQuestion(c.key); !strings.HasPrefix(got, c.want) {
