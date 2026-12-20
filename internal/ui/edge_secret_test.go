@@ -7,7 +7,6 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/muesli/termenv"
 )
 
 // edgeSecretFields opens every password field with the focus on it. The first
@@ -89,7 +88,7 @@ func TestEdge_WidePasswordsStayInsideTheFrame(t *testing.T) {
 
 func TestEdge_PasswordCursorIsVisible(t *testing.T) {
 	old := lipgloss.ColorProfile()
-	lipgloss.SetColorProfile(termenv.TrueColor)
+	lipgloss.SetColorProfile(0) // termenv.TrueColor, termenv is only an indirect dependency
 	t.Cleanup(func() { lipgloss.SetColorProfile(old) })
 
 	reverse := regexp.MustCompile("\x1b\\[(\\d+;)*7(;\\d+)*m")

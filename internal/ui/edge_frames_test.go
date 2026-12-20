@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/lipgloss"
-	"github.com/muesli/termenv"
 )
 
 // edgeModes is every screen and layer of the program, reached from the key list.
@@ -199,7 +198,7 @@ func TestEdge_FocusedFieldStaysOnScreenUnderAnError(t *testing.T) {
 // focus reaches it.
 func TestEdge_FocusedButtonLooksDifferent(t *testing.T) {
 	old := lipgloss.ColorProfile()
-	lipgloss.SetColorProfile(termenv.TrueColor)
+	lipgloss.SetColorProfile(0) // termenv.TrueColor, termenv is only an indirect dependency
 	t.Cleanup(func() { lipgloss.SetColorProfile(old) })
 
 	w := edgeStandard(t)
