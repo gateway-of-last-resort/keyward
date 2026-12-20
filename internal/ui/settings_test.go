@@ -292,9 +292,9 @@ func TestSettings_SSHDirEditCapturesKeys(t *testing.T) {
 	}
 }
 
-// withSecondTheme adds a theme for the length of a test: the theme row has to
-// work with more than the one keyward has now.
-func withSecondTheme(t *testing.T, names ...string) {
+// withMoreThemes adds themes named names for the length of a test, to see the
+// theme row with more than keyward has.
+func withMoreThemes(t *testing.T, names ...string) {
 	t.Helper()
 	saved, current := kit.Themes, kit.Current()
 	t.Cleanup(func() {
@@ -302,9 +302,6 @@ func withSecondTheme(t *testing.T, names ...string) {
 		applyTheme(current)
 	})
 	kit.Themes = slices.Clone(saved)
-	if len(names) == 0 {
-		names = []string{"other"}
-	}
 	for _, name := range names {
 		other := kit.DefaultTheme
 		other.Name = name
@@ -313,7 +310,8 @@ func withSecondTheme(t *testing.T, names ...string) {
 }
 
 func TestSettings_ThemeChoice(t *testing.T) {
-	withSecondTheme(t)
+	current := kit.Current()
+	t.Cleanup(func() { applyTheme(current) })
 	vaultDir := t.TempDir()
 	m := newSettingsModel("master.key", "/ssh", vaultDir)
 	m, _ = m.update(k("down"))
@@ -322,7 +320,8 @@ func TestSettings_ThemeChoice(t *testing.T) {
 		t.Errorf("hints on the theme row = %q", got)
 	}
 	for _, step := range []struct{ key, want string }{
-		{"right", "other"}, {"right", "default"}, {"left", "other"}, {"enter", "default"}, {"space", "other"},
+		{"right", "dark"}, {"right", "light"}, {"left", "dark"}, {"enter", "light"}, {"space", "high contrast"},
+		{"right", "default"},
 	} {
 		next, cmd := m.update(k(step.key))
 		m = next
@@ -343,31 +342,11 @@ func TestSettings_ThemeChoice(t *testing.T) {
 func TestSettings_ThemeSaveOrder(t *testing.T) {
 	vaultDir := t.TempDir()
 	s := &themeSaver{}
-	first, second := s.save(vaultDir, "other"), s.save(vaultDir, "default")
+	first, second := s.save(vaultDir, "dark"), s.save(vaultDir, "default")
 	second()
 	first()
 	if got := app.LoadPrefs(vaultDir).Theme; got != "default" {
 		t.Errorf("saved theme = %q, want the last one chosen", got)
-	}
-}
-
-// With one theme there is nothing to choose: the hints say so by leaving the
-// keys out, and pressing them explains.
-func TestSettings_OnlyOneTheme(t *testing.T) {
-	if len(kit.Themes) != 1 {
-		t.Skip("keyward has more than one theme now")
-	}
-	m := newSettingsModel("master.key", "/ssh", "/vault")
-	if got := hintsOf(m.bindings()); !strings.Contains(got, "enter change") {
-		t.Errorf("hints on the password row = %q", got)
-	}
-	m, _ = m.update(k("G"))
-	if got := hintsOf(m.bindings()); strings.Contains(got, "change") || strings.Contains(got, "choose") {
-		t.Errorf("hints on the theme row = %q", got)
-	}
-	_, cmd := m.update(k("right"))
-	if msg, ok := runCmd(cmd).(statusMsg); !ok || msg.level != statusNotice {
-		t.Errorf("right on the only theme = %#v, want a notice", runCmd(cmd))
 	}
 }
 
@@ -382,19 +361,25 @@ func TestSettings_View(t *testing.T) {
 	}
 }
 
-// The accent colour marks the cursor's row and nothing else, whatever the
-// number of themes.
+// The accent colour, or the reversed text of a Terminal theme, marks the
+// cursor's row and nothing else, whatever the number of themes.
 func TestSettings_AccentOnlyUnderTheCursor(t *testing.T) {
 	profile := lipgloss.ColorProfile()
 	t.Cleanup(func() { lipgloss.SetColorProfile(profile) })
 	lipgloss.SetColorProfile(0) // termenv.TrueColor, termenv is only an indirect dependency
 
-	seq, _, _ := strings.Cut(lipgloss.NewStyle().Foreground(kit.Current().Accent).Render("x"), "x")
-	accent := strings.Trim(seq, "\x1b[m")
-	if accent == "" {
-		t.Fatal("no colour to look for")
-	}
+	current := kit.Current()
+	t.Cleanup(func() { applyTheme(current) })
 	check := func(t *testing.T) {
+		mark := lipgloss.NewStyle().Foreground(kit.Current().Accent)
+		if kit.Current().Terminal {
+			mark = kit.Current().Selection()
+		}
+		seq, _, _ := strings.Cut(mark.Render("x"), "x")
+		accent := strings.Trim(seq, "\x1b[m")
+		if accent == "" {
+			t.Fatal("no colour to look for")
+		}
 		m := newSettingsModel("master.key", "/ssh", "/vault").setSize(78, 17).(settingsModel)
 		for row := range settingCount {
 			var accented []string
@@ -410,11 +395,12 @@ func TestSettings_AccentOnlyUnderTheCursor(t *testing.T) {
 		}
 	}
 
-	t.Run("one theme", check)
-	t.Run("two themes", func(t *testing.T) {
-		withSecondTheme(t)
-		check(t)
-	})
+	for _, theme := range kit.Themes {
+		t.Run(theme.Name, func(t *testing.T) {
+			applyTheme(theme)
+			check(t)
+		})
+	}
 }
 
 func TestSettings_FitsTheTerminal(t *testing.T) {
@@ -437,7 +423,7 @@ func TestSettings_FitsTheTerminal(t *testing.T) {
 	}
 	long := "/" + strings.Repeat("no-such-directory/", 8)
 	themes := func(t *testing.T, m Model) Model {
-		withSecondTheme(t, "dark", "light", "contrast", "a-theme-with-a-long-name", "and-one-more-long-name")
+		withMoreThemes(t, "a-theme-with-a-long-name", "and-one-more-long-name")
 		return m
 	}
 

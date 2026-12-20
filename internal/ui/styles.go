@@ -83,7 +83,7 @@ func buildStyles() {
 	titleAppStyle = plain().Bold(true).Foreground(th.Text)
 	titleRightStyle = plain().Foreground(th.Faint)
 	titleSepStyle = plain().Foreground(th.Border)
-	tabActiveStyle = plain().Bold(true).Foreground(th.Accent).Background(th.SelBg).Padding(0, 1)
+	tabActiveStyle = th.Selection().Padding(0, 1)
 	tabInactiveStyle = plain().Foreground(th.Faint).Padding(0, 1)
 	statusSepStyle = plain().Foreground(th.Border)
 	statusBarStyle = plain().Foreground(th.Faint)
@@ -101,7 +101,7 @@ func buildStyles() {
 	nameStyle = plain().Foreground(th.Text)
 	editingParamStyle = plain().Foreground(th.Accent)
 	commentedStyle = plain().Foreground(th.Comment)
-	paramKeyStyle = plain().Foreground(th.Label)
+	paramKeyStyle = plain().Foreground(th.Label).Bold(th.Terminal)
 
 	gradeStyles = map[audit.Grade]lipgloss.Style{
 		audit.GradeA: plain().Bold(true).Foreground(th.Success),
@@ -115,7 +115,8 @@ func buildStyles() {
 // ── Score bar ─────────────────────────────────────────────────────────────────
 
 // ScoreBar renders a progress bar of the given character width, the filled
-// part a smooth gradient through the theme's score colours.
+// part a smooth gradient through the theme's score colours, or three steps of
+// them when the theme uses the terminal's own colours.
 func ScoreBar(score, width int) string {
 	if width <= 0 {
 		return ""
@@ -128,6 +129,7 @@ func ScoreBar(score, width int) string {
 	r1, g1, b1 := hexRGB(th.ScoreLow)
 	r2, g2, b2 := hexRGB(th.ScoreMid)
 	r3, g3, b3 := hexRGB(th.ScoreHigh)
+	smooth := isHex(th.ScoreLow) && isHex(th.ScoreMid) && isHex(th.ScoreHigh)
 
 	var bar strings.Builder
 	for i := 0; i < filled; i++ {
@@ -136,9 +138,16 @@ func ScoreBar(score, width int) string {
 			t = float64(i) / float64(filled-1)
 		}
 		var col lipgloss.Color
-		if t <= 0.5 {
+		switch {
+		case !smooth && t < 1.0/3:
+			col = th.ScoreLow
+		case !smooth && t < 2.0/3:
+			col = th.ScoreMid
+		case !smooth:
+			col = th.ScoreHigh
+		case t <= 0.5:
 			col = lerpColor(r1, g1, b1, r2, g2, b2, t*2)
-		} else {
+		default:
 			col = lerpColor(r2, g2, b2, r3, g3, b3, (t-0.5)*2)
 		}
 		bar.WriteString(lipgloss.NewStyle().Foreground(col).Render("█"))
@@ -146,6 +155,10 @@ func ScoreBar(score, width int) string {
 	bar.WriteString(lipgloss.NewStyle().Foreground(th.Border).Render(strings.Repeat("░", width-filled)))
 	return bar.String()
 }
+
+// isHex reports whether c is a "#RRGGBB" colour rather than a terminal colour
+// number.
+func isHex(c lipgloss.Color) bool { return len(c) == 7 && c[0] == '#' }
 
 // hexRGB parses a "#RRGGBB" lipgloss.Color into r, g, b components.
 func hexRGB(c lipgloss.Color) (r, g, b int) {

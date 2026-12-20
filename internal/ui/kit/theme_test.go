@@ -2,11 +2,13 @@ package kit
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
 // Every theme sets every role: an empty colour renders as the terminal's
-// default and would quietly make a badge or the selection invisible.
+// default and would quietly make a badge or the selection invisible. A Terminal
+// theme means that for its text, but still needs the fills and what is on them.
 func TestThemes_SetEveryRole(t *testing.T) {
 	seen := map[string]bool{}
 	for _, tm := range Themes {
@@ -16,9 +18,15 @@ func TestThemes_SetEveryRole(t *testing.T) {
 		seen[tm.Name] = true
 		v := reflect.ValueOf(tm)
 		for i := range v.NumField() {
-			if v.Field(i).String() == "" {
-				t.Errorf("theme %s: %s is not set", tm.Name, v.Type().Field(i).Name)
+			name := v.Type().Field(i).Name
+			isFill := strings.HasSuffix(name, "Bg") && name != "SelBg" ||
+				strings.HasPrefix(name, "Score") || name == "OnAccent"
+			if v.Field(i).String() == "" && (!tm.Terminal || isFill) {
+				t.Errorf("theme %s: %s is not set", tm.Name, name)
 			}
+		}
+		if tm.Selection().GetReverse() != tm.Terminal {
+			t.Errorf("theme %s: a Terminal theme reverses the selection, any other fills it", tm.Name)
 		}
 	}
 }

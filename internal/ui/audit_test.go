@@ -7,7 +7,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/lipgloss"
+
 	"github.com/gateway-of-last-resort/keyward/internal/audit"
+	"github.com/gateway-of-last-resort/keyward/internal/ui/kit"
 )
 
 func sizedAudit(w, h int, results ...audit.AuditResult) auditModel {
@@ -281,5 +284,27 @@ func TestAudit_FilterWithNoMatchKeepsTheSelection(t *testing.T) {
 	m, _ = m.update(k("esc"))
 	if r, ok := m.selected(); !ok || r.Message != "gamma" {
 		t.Errorf("selected %q, want gamma", r.Message)
+	}
+}
+
+// A theme in the terminal's own colours has no RGB to blend, so its score bar
+// is drawn in three steps instead of read as black.
+func TestScoreBar_TerminalColoursInSteps(t *testing.T) {
+	profile, current := lipgloss.ColorProfile(), kit.Current()
+	t.Cleanup(func() {
+		lipgloss.SetColorProfile(profile)
+		applyTheme(current)
+	})
+	lipgloss.SetColorProfile(0) // termenv.TrueColor, termenv is only an indirect dependency
+	applyTheme(kit.HighContrastTheme)
+
+	bar := ScoreBar(100, 9)
+	for _, want := range []string{"91m", "33m", "32m"} {
+		if !strings.Contains(bar, want) {
+			t.Errorf("bar lacks colour %q: %q", want, bar)
+		}
+	}
+	if strings.Contains(bar, "38;2;0;0;0") {
+		t.Errorf("a terminal colour was read as black: %q", bar)
 	}
 }

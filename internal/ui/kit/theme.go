@@ -12,6 +12,11 @@ import "github.com/charmbracelet/lipgloss"
 // package builds from the theme, or Current()'s roles.
 type Theme struct {
 	Name string
+	// Terminal marks a theme built on the terminal's own text and background: a
+	// role left empty is the terminal's text colour, the selection is reversed,
+	// badges are OnAccent text on their fill, and weight and underline tell apart
+	// what other themes tell apart by shade.
+	Terminal bool
 
 	Text    lipgloss.Color // body text, host names, values
 	Faint   lipgloss.Color // secondary text: hints, inactive tabs, placeholders
@@ -39,17 +44,18 @@ type Theme struct {
 	ScoreLow, ScoreMid, ScoreHigh lipgloss.Color
 }
 
-// DefaultTheme is keyward's original palette, made for a near-black background.
+// DefaultTheme is keyward's own palette for a dark background. Secondary text,
+// lines and the selection show on a dark grey terminal too, not only on black.
 var DefaultTheme = Theme{
 	Name:       "default",
 	Text:       "#E0E0E8",
-	Faint:      "#4A4A5A",
-	Comment:    "#6B6B80",
-	Border:     "#2A2A33",
+	Faint:      "#7A7A92",
+	Comment:    "#9494AD",
+	Border:     "#4C4C60",
 	Label:      "#C084FC",
 	Accent:     "#00E5A0",
 	OnAccent:   "#14131F",
-	SelBg:      "#2E2B45",
+	SelBg:      "#3A3660",
 	Success:    "#00E5A0",
 	Warning:    "#F59E0B",
 	Danger:     "#FF4D6D",
@@ -64,9 +70,80 @@ var DefaultTheme = Theme{
 	ScoreHigh:  "#00E5A0",
 }
 
+// DarkTheme is the default made brighter: secondary text and hints read more
+// easily on a dark background.
+var DarkTheme = Theme{
+	Name:       "dark",
+	Text:       "#F2F2F7",
+	Faint:      "#8A8AA3",
+	Comment:    "#A3A3B8",
+	Border:     "#525268",
+	Label:      "#D8B4FE",
+	Accent:     "#5EEAD4",
+	OnAccent:   "#0B0B12",
+	SelBg:      "#33426A",
+	Success:    "#4ADE80",
+	Warning:    "#FACC15",
+	Danger:     "#FB7185",
+	Info:       "#93C5FD",
+	Caution:    "#FB923C",
+	CriticalBg: "#4C0519",
+	WarningBg:  "#422006",
+	InfoBg:     "#172554",
+	OKBg:       "#052E16",
+	ScoreLow:   "#60A5FA",
+	ScoreMid:   "#A78BFA",
+	ScoreHigh:  "#5EEAD4",
+}
+
+// LightTheme is for a light terminal: keyward never paints the background, so
+// it shows whatever the terminal has.
+var LightTheme = Theme{
+	Name:       "light",
+	Text:       "#1F2328",
+	Faint:      "#6E7781",
+	Comment:    "#57606A",
+	Border:     "#AFB8C1",
+	Label:      "#8250DF",
+	Accent:     "#08724F",
+	OnAccent:   "#FFFFFF",
+	SelBg:      "#EDE7FB",
+	Success:    "#1A7F37",
+	Warning:    "#9A6700",
+	Danger:     "#CF222E",
+	Info:       "#8250DF",
+	Caution:    "#BC4C00",
+	CriticalBg: "#FFEBE9",
+	WarningBg:  "#FFF8C5",
+	InfoBg:     "#F5F0FF",
+	OKBg:       "#DAFBE1",
+	ScoreLow:   "#8250DF",
+	ScoreMid:   "#B392F0",
+	ScoreHigh:  "#1A7F37",
+}
+
+// HighContrastTheme reads on a dark and on a light terminal alike: text is the
+// terminal's own, the selection is that text reversed, and the 16 colours,
+// whose shades the terminal's palette decides, only fill badges and the score.
+// Red is the one hue used for text; it is legible on both backgrounds.
+var HighContrastTheme = Theme{
+	Name:     "high contrast",
+	Terminal: true,
+	// Black from the 256 colours: many terminals draw bold text in colour 0 grey.
+	OnAccent:   "16",
+	Danger:     "9",
+	CriticalBg: "9",
+	WarningBg:  "3",
+	InfoBg:     "6",
+	OKBg:       "2",
+	ScoreLow:   "9",
+	ScoreMid:   "3",
+	ScoreHigh:  "2",
+}
+
 // Themes lists the themes in the order Settings offers them; the first is the
 // default.
-var Themes = []Theme{DefaultTheme}
+var Themes = []Theme{DefaultTheme, DarkTheme, LightTheme, HighContrastTheme}
 
 var current Theme
 
@@ -84,6 +161,15 @@ func Named(name string) Theme {
 		}
 	}
 	return Themes[0]
+}
+
+// Selection is the style of whatever the cursor is on: the selected row, the
+// focused value, the active tab.
+func (t Theme) Selection() lipgloss.Style {
+	if t.Terminal {
+		return lipgloss.NewStyle().Reverse(true).Bold(true)
+	}
+	return lipgloss.NewStyle().Background(t.SelBg).Foreground(t.Accent).Bold(true)
 }
 
 // SetTheme makes t the theme in use and rebuilds the kit's styles. The ui
@@ -114,11 +200,11 @@ func buildStyles() {
 	faintStyle = plain().Foreground(t.Faint)
 	labelStyle = plain().Foreground(t.Label).Bold(true)
 	accentStyle = plain().Foreground(t.Accent).Bold(true)
-	selStyle = plain().Background(t.SelBg).Foreground(t.Accent).Bold(true)
+	selStyle = t.Selection()
 	ruleStyle = plain().Foreground(t.Border)
 	dangerStyle = plain().Foreground(t.Danger).Bold(true)
 	warningStyle = plain().Foreground(t.Warning).Bold(true)
-	focusStyle = plain().Background(t.SelBg).Foreground(t.Accent).Bold(true)
+	focusStyle = t.Selection()
 	valueStyle = plain().Foreground(t.Text)
 	buttonStyle = plain().Background(t.SelBg).Foreground(t.Comment).Padding(0, 1)
 	pressStyle = plain().Background(t.Accent).Foreground(t.OnAccent).Bold(true).Padding(0, 1)
@@ -129,10 +215,18 @@ func buildStyles() {
 		ToneDanger:  plain().Foreground(t.Danger).Bold(true),
 	}
 	toneBadgeFill = map[Tone]lipgloss.Style{
-		ToneOK:      plain().Background(t.OKBg).Foreground(t.Success).Padding(0, 1),
-		ToneInfo:    plain().Background(t.InfoBg).Foreground(t.Info).Padding(0, 1),
-		ToneWarning: plain().Background(t.WarningBg).Foreground(t.Warning).Padding(0, 1),
-		ToneDanger:  plain().Background(t.CriticalBg).Foreground(t.Danger).Bold(true).Padding(0, 1),
+		ToneOK:      plain().Background(t.OKBg).Foreground(t.Success),
+		ToneInfo:    plain().Background(t.InfoBg).Foreground(t.Info),
+		ToneWarning: plain().Background(t.WarningBg).Foreground(t.Warning),
+		ToneDanger:  plain().Background(t.CriticalBg).Foreground(t.Danger).Bold(true),
+	}
+	if t.Terminal {
+		valueStyle = plain().Bold(true).Underline(true)
+		buttonStyle = plain().Underline(true).Padding(0, 1)
+		pressStyle = t.Selection().Padding(0, 1)
+		for tone, st := range toneBadgeFill {
+			toneBadgeFill[tone] = st.Foreground(t.OnAccent).Bold(false)
+		}
 	}
 }
 
@@ -144,6 +238,9 @@ func Label(s string) string { return labelStyle.Render(s) }
 
 // Accent renders s in the accent colour, bold.
 func Accent(s string) string { return accentStyle.Render(s) }
+
+// Chosen renders the picked option of several while the cursor is elsewhere.
+func Chosen(s string) string { return valueStyle.Render(s) }
 
 // Danger and Warning render s in the error and warning colours.
 func Danger(s string) string  { return dangerStyle.Render(s) }

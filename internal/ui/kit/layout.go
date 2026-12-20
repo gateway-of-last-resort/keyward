@@ -45,8 +45,18 @@ const BadgeWidth = 12
 
 // Badge is a pill with the tone's icon and label, all the same width.
 func Badge(t Tone, label string) string {
-	return toneBadgeFill[t].Render(Pad(toneIcon[t]+" "+label, BadgeWidth-2))
+	// The padding is part of the text: a separate span for it would not get
+	// badgeStart, see there.
+	badge := toneBadgeFill[t].Render(" " + Pad(toneIcon[t]+" "+label, BadgeWidth-2) + " ")
+	if current.Terminal && strings.HasPrefix(badge, "\x1b[") {
+		return badgeStart + badge
+	}
+	return badge
 }
+
+// badgeStart ends the reverse video and bold of a selected row around a badge,
+// which would swap the badge's own colours.
+const badgeStart = "\x1b[22;27m"
 
 // Mark is the tone's icon alone, for places too tight for a badge.
 func Mark(t Tone) string { return toneStyle[t].Render(toneIcon[t]) }

@@ -114,9 +114,6 @@ func (m settingsModel) updateRows(msg tea.KeyMsg) (settingsModel, tea.Cmd) {
 
 func (m settingsModel) changeTheme(step int) (settingsModel, tea.Cmd) {
 	n := len(kit.Themes)
-	if n < 2 {
-		return m, showStatus(statusNotice, kit.Current().Name+" is the only theme so far")
-	}
 	i := slices.IndexFunc(kit.Themes, func(t kit.Theme) bool { return t.Name == kit.Current().Name })
 	next := kit.Themes[(max(i, 0)+step+n)%n]
 	applyTheme(next)
@@ -256,7 +253,7 @@ func (m settingsModel) themeRow() string {
 	var chosenPlain, chosenStyled string
 	for _, t := range kit.Themes {
 		if t.Name == kit.Current().Name {
-			chosenPlain, chosenStyled = "‹ "+t.Name+" ›", nameStyle.Render(t.Name)
+			chosenPlain, chosenStyled = "‹ "+t.Name+" ›", kit.Chosen(t.Name)
 			plain, styled = append(plain, chosenPlain), append(styled, chosenStyled)
 			continue
 		}
@@ -298,21 +295,15 @@ func (m settingsModel) bindings() []key.Binding {
 		return []key.Binding{kit.KeySubmit.Bind("save"), kit.KeyCancel.Bind("cancel")}
 	}
 	out := []key.Binding{kit.KeyMove.Bind("move")}
-	switch {
-	case m.list.Cursor() != settingTheme:
-		out = append(out, kit.KeyOpen.Bind("change"))
-	case len(kit.Themes) > 1:
-		out = append(out, kit.KeyOpen.Bind("change"), kit.KeyChoose.Bind("choose"))
+	out = append(out, kit.KeyOpen.Bind("change"))
+	if m.list.Cursor() == settingTheme {
+		out = append(out, kit.KeyChoose.Bind("choose"))
 	}
 	return out
 }
 
 func (m settingsModel) helpBindings() []key.Binding {
-	out := append(kit.ListKeys(), kit.KeyOpen.Bind("change"))
-	if len(kit.Themes) > 1 {
-		out = append(out, kit.KeyChoose.Bind("choose theme"))
-	}
-	return out
+	return append(kit.ListKeys(), kit.KeyOpen.Bind("change"), kit.KeyChoose.Bind("choose theme"))
 }
 
 func (m settingsModel) capturing() bool { return m.editing }

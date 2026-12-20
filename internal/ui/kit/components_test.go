@@ -417,6 +417,29 @@ func TestRow_FillSurvivesStyledCells(t *testing.T) {
 	}
 }
 
+// The reversed row of a Terminal theme must not swap a badge's colours, padding
+// included: the badge is one span and turns the reverse video off first.
+func TestRow_BadgeKeepsItsColoursInAReversedRow(t *testing.T) {
+	profile, theme := lipgloss.ColorProfile(), current
+	t.Cleanup(func() {
+		lipgloss.SetColorProfile(profile)
+		SetTheme(theme)
+	})
+	lipgloss.SetColorProfile(0) // termenv.TrueColor, termenv is only an indirect dependency
+	SetTheme(HighContrastTheme)
+
+	badge := Badge(ToneDanger, "CRITICAL")
+	if !strings.HasPrefix(badge, badgeStart) || strings.Count(badge, sgrReset) != 1 {
+		t.Errorf("badge is not one span after %q: %q", badgeStart, badge)
+	}
+	if row := Row(badge+"  id_rsa", 40, true); !strings.Contains(row, badge) {
+		t.Errorf("the row changes the badge: %q", row)
+	}
+	if Width(badge) != BadgeWidth {
+		t.Errorf("badge is %d cells wide, want %d", Width(badge), BadgeWidth)
+	}
+}
+
 func TestWantsSplit(t *testing.T) {
 	if WantsSplit(SplitMin-3) || !WantsSplit(SplitMin-2) {
 		t.Error("the pane appears at a terminal SplitMin wide, whose body is 2 narrower")
