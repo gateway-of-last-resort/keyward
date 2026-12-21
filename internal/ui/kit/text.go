@@ -171,6 +171,20 @@ func displayPathFrom(home, p string) string {
 	return p
 }
 
+// ShortenHome is DisplayPath for the paths inside a sentence or a command.
+func ShortenHome(text string) string { return shortenHomeIn(home, text) }
+
+func shortenHomeIn(home, text string) string {
+	if home == "" {
+		return text
+	}
+	words := strings.Split(text, " ")
+	for i, w := range words {
+		words[i] = displayPathFrom(home, w)
+	}
+	return strings.Join(words, " ")
+}
+
 // RelPath shows p relative to dir when it is inside it (a key in the SSH
 // directory is just its name), and as DisplayPath otherwise.
 func RelPath(dir, p string) string {

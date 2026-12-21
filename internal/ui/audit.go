@@ -92,14 +92,8 @@ func lineSuffix(r audit.AuditResult) string {
 // findingID names a finding so the cursor can find it again after a rescan.
 func findingID(r audit.AuditResult) string { return r.KeyPath + "\x00" + r.Message }
 
-// fixText is the finding's fix, its file written the way paths are shown.
-func fixText(r audit.AuditResult) string {
-	fix := r.Fix
-	if r.KeyPath != "" {
-		fix = strings.ReplaceAll(fix, r.KeyPath, kit.DisplayPath(r.KeyPath))
-	}
-	return kit.StripControl(fix)
-}
+// fixText is the finding's fix, its paths written the way paths are shown.
+func fixText(r audit.AuditResult) string { return kit.StripControl(kit.ShortenHome(r.Fix)) }
 
 // keepSelection is where the cursor goes when a list's items change from prev
 // to next: on the item it was on, told apart from equal ones by their order,

@@ -71,7 +71,7 @@ func checkPassphrase(key keys.Key) []AuditResult {
 			Severity: Warning,
 			Category: CategoryKey,
 			Message:  "Make sure file exists and not damaged",
-			Fix:      "chmod 600 " + key.PrivateKeyPath + " and make sure file exists",
+			Fix:      "chmod 600 " + shellPath(key.PrivateKeyPath) + " and make sure file exists",
 		})
 
 	} else {
@@ -191,7 +191,7 @@ func checkPermissions(key keys.Key) []AuditResult {
 				Severity: Critical,
 				Category: CategoryKey,
 				Message:  "Private key is accessible by group/others",
-				Fix:      "chmod 600 " + key.PrivateKeyPath,
+				Fix:      "chmod 600 " + shellPath(key.PrivateKeyPath),
 			})
 		}
 	}
@@ -252,10 +252,11 @@ func checkPublicHalf(key keys.Key) []AuditResult {
 	if bytes.Equal(own.Marshal(), pub.Marshal()) {
 		return nil
 	}
-	fix := "Write the right one: ssh-keygen -y -f " + key.PrivateKeyPath + " > " + key.PublicKeyPath
+	fix := "Write the right one: ssh-keygen -y -f " + shellPath(key.PrivateKeyPath) + " > " + shellPath(key.PublicKeyPath)
 	if runtime.GOOS == "windows" {
-		// Windows PowerShell redirects as UTF-16, which ssh cannot read.
-		fix += " (in cmd.exe)"
+		// Windows PowerShell redirects as UTF-16, which ssh cannot read, and
+		// cmd.exe does not expand the ~ the TUI shows.
+		fix = "Write the right one with ssh-keygen -y, in cmd.exe rather than PowerShell"
 	}
 	return []AuditResult{{
 		KeyPath:  key.IdentityPath(),
@@ -497,7 +498,7 @@ func newCheckSSHDirPermissions(dir string) SystemCheck {
 				Severity: Critical,
 				Category: CategorySystem,
 				Message:  "Permissions must be 0700",
-				Fix:      "chmod 0700 " + dir,
+				Fix:      "chmod 0700 " + shellPath(dir),
 			})
 		}
 
@@ -562,7 +563,7 @@ func newCheckLeftoverFiles(dir string) SystemCheck {
 			path := filepath.Join(dir, e.Name())
 			if original, ok := strings.CutSuffix(path, fsutil.SetAsideSuffix); ok {
 				if _, err := os.Lstat(original); errors.Is(err, os.ErrNotExist) {
-					fix := "Put it back: mv " + path + " " + original
+					fix := "Put it back: mv " + shellPath(path) + " " + shellPath(original)
 					if runtime.GOOS == "windows" {
 						fix = "Rename it back to " + filepath.Base(original)
 					}
@@ -576,7 +577,7 @@ func newCheckLeftoverFiles(dir string) SystemCheck {
 					continue
 				}
 			}
-			fix := "Check what it holds, then remove it: rm " + path
+			fix := "Check what it holds, then remove it: rm " + shellPath(path)
 			if runtime.GOOS == "windows" {
 				// cmd.exe has no rm and does not expand the ~ the TUI shows.
 				fix = "Check what it holds, then remove it"
@@ -716,7 +717,7 @@ func newCheckConfigPermissions(sshDir string) SystemCheck {
 				Severity: Warning,
 				Category: CategorySystem,
 				Message:  "SSH config is accessible by group/others",
-				Fix:      "chmod 600 " + path,
+				Fix:      "chmod 600 " + shellPath(path),
 			}}
 		}
 		return nil

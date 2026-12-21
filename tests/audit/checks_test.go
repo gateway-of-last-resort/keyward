@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -803,9 +804,108 @@ func TestAudit_PublicHalfOfAnotherKey(t *testing.T) {
 				}
 				return
 			}
+			want := "ssh-keygen -y -f " + priv + " > " + priv + ".pub"
+			if runtime.GOOS == "windows" {
+				want = "ssh-keygen -y"
+			}
 			if len(hits) != 1 || hits[0].KeyPath != priv || hits[0].Severity != audit.Warning ||
-				!strings.Contains(hits[0].Fix, "ssh-keygen -y -f "+priv+" > "+priv+".pub") {
+				!strings.Contains(hits[0].Fix, want) {
 				t.Errorf("findings = %+v", hits)
+			}
+		})
+	}
+}
+
+// The commands the audit suggests are pasted into a shell. Unquoted, a name
+// with a space turned "rm work laptop.rotate-tmp" into the removal of the key
+// "work", and the redirect of ssh-keygen emptied it.
+func TestAudit_SuggestedCommandsHitOnlyTheirFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no POSIX commands are suggested on Windows")
+	}
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("needs bash")
+	}
+	if _, err := exec.LookPath("ssh-keygen"); err != nil {
+		t.Skip("needs ssh-keygen")
+	}
+	generate := func(t *testing.T, dir, name string) {
+		t.Helper()
+		if _, err := keys.GenerateKeys(dir, keys.GenerateOptions{
+			Algorithm: keys.AlgorithmEd25519, Filename: name, AllowEmptyPassphrase: true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(t *testing.T, path string) string {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	for _, name := range []string{
+		"work laptop", "work  laptop", "work;laptop", "work>laptop", "work&laptop", "work's", "work$(rm work)", "work*", "work\tlaptop", `work\laptop`, "work~", "работа 1",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "my keys")
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			work, key := filepath.Join(dir, "work"), filepath.Join(dir, name)
+			generate(t, dir, "work")
+			generate(t, dir, "k1")
+			generate(t, dir, "k2")
+			for from, to := range map[string]string{
+				"k1": key, "k2.pub": key + ".pub", "k1.pub": key + ".rotate-tmp", "k2": key + "2.pre-restore",
+			} {
+				if err := os.Rename(filepath.Join(dir, from), to); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Chmod(key, 0o640); err != nil {
+				t.Fatal(err)
+			}
+			before := read(t, work) + read(t, work+".pub")
+			private, aside := read(t, key), read(t, key+"2.pre-restore")
+
+			scan := func() map[string]string {
+				ks, err := keys.Parse(dir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				out := map[string]string{}
+				for _, r := range audit.Run(ks, nil, dir).Results {
+					for _, cmd := range []string{"chmod ", "ssh-keygen ", "mv ", "rm "} {
+						if _, rest, ok := strings.Cut(" "+r.Fix, " "+cmd); ok {
+							// Wrapping on screen joins runs of spaces.
+							out[cmd] = cmd + strings.Join(strings.Fields(rest), " ")
+						}
+					}
+				}
+				return out
+			}
+			suggested := scan()
+			if len(suggested) != 4 {
+				t.Fatalf("suggested commands: %q, want chmod, ssh-keygen, mv and rm", suggested)
+			}
+			for _, cmd := range []string{"chmod ", "ssh-keygen ", "mv ", "rm "} {
+				c := exec.Command(bash, "-c", suggested[cmd])
+				c.Dir = dir
+				if out, err := c.CombinedOutput(); err != nil {
+					t.Errorf("%s: %v\n%s", suggested[cmd], err, out)
+				}
+			}
+			if left := scan(); len(left) != 0 {
+				t.Errorf("still suggested after running them: %q", left)
+			}
+			if read(t, work)+read(t, work+".pub") != before {
+				t.Error("a command for another file changed the key work")
+			}
+			if read(t, key) != private || read(t, key+"2") != aside {
+				t.Error("a private key changed")
 			}
 		})
 	}

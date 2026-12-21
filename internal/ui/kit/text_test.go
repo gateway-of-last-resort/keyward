@@ -142,3 +142,22 @@ func TestWrap_LongWordIsLinear(t *testing.T) {
 		t.Fatalf("got %d lines, want %d, joined back equal = %v", len(lines), (len(word)+69)/70, strings.Join(lines, "") == word)
 	}
 }
+
+// Only whole paths in a sentence are shortened, quoted components included, so
+// a suggested command still works when it is pasted.
+func TestShortenHome(t *testing.T) {
+	sep := string(filepath.Separator)
+	home := sep + "home" + sep + "u"
+	ssh := home + sep + ".ssh" + sep
+	for in, want := range map[string]string{
+		"mv " + ssh + "a.pre-restore " + ssh + "a": "mv ~" + sep + ".ssh" + sep + "a.pre-restore ~" + sep + ".ssh" + sep + "a",
+		"rm " + ssh + "'work laptop'":              "rm ~" + sep + ".ssh" + sep + "'work laptop'",
+		"rm " + sep + "mnt" + ssh + "a":            "rm " + sep + "mnt" + ssh + "a",
+		"rm " + home + "2" + sep + "a":             "rm " + home + "2" + sep + "a",
+		"no path here":                             "no path here",
+	} {
+		if got := shortenHomeIn(home, in); got != want {
+			t.Errorf("shortenHomeIn(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

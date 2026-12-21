@@ -194,7 +194,7 @@ func (m keyDetailModel) findingRows() []string {
 			continue
 		}
 		label := fixLabel
-		for _, l := range kit.Wrap(kit.StripControl(f.Fix), room-len(fixLabel)) {
+		for _, l := range kit.Wrap(fixText(f), room-len(fixLabel)) {
 			lines = append(lines, pad+dimStyle.Render(label+l))
 			label = strings.Repeat(" ", len(fixLabel))
 		}
