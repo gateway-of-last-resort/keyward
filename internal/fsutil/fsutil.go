@@ -103,6 +103,9 @@ func ReserveName(dir, stem, ext string) (string, error) {
 	return "", fmt.Errorf("no free name for %s%s in %s", stem, ext, dir)
 }
 
+// SetAsideSuffix marks a file that restores up to 1.1.0 moved out of the way.
+const SetAsideSuffix = ".pre-restore"
+
 // IsLeftover reports whether a file name is a working file an interrupted
 // write, key rotation or restore can leave behind. Such a file may hold key
 // material, but it is not a key the user has and does not belong in a backup.
@@ -110,5 +113,5 @@ func IsLeftover(name string) bool {
 	base := strings.TrimSuffix(name, ".pub")
 	return strings.HasPrefix(name, ".tmp-") ||
 		strings.HasSuffix(base, ".rotate-tmp") ||
-		strings.HasSuffix(base, ".pre-restore")
+		strings.HasSuffix(base, SetAsideSuffix)
 }

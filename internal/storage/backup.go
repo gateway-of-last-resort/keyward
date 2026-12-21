@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -317,8 +318,7 @@ func RestoreBackup(backupPath, sshDir, vaultDir string, identity age.Identity) e
 			}
 		} else {
 			base, rel = sshDir, name
-			// An older backup may carry one; restoring it would collide with
-			// the .pre-restore copies made below.
+			// An older backup may carry one; it is not a file the user had.
 			if fsutil.IsLeftover(path.Base(name)) {
 				continue
 			}
@@ -342,32 +342,20 @@ func RestoreBackup(backupPath, sshDir, vaultDir string, identity age.Identity) e
 		} else {
 			_ = os.Remove(targetPath)
 		}
-		// A directory now stands where the archive has a file: moving it aside
-		// would break the entries under it, so the directory wins.
-		if fi, err := os.Stat(targetPath); err == nil && fi.IsDir() {
-			continue
-		}
-
-		moved := false
-		if _, statErr := os.Stat(targetPath); !errors.Is(statErr, os.ErrNotExist) {
-			if err := os.Rename(targetPath, targetPath+".pre-restore"); err != nil {
-				return errors.Join(ErrRestoreFailed, err)
+		if fi, err := os.Stat(targetPath); err == nil {
+			// A directory now stands where the archive has a file: replacing it
+			// would break the entries under it, so the directory wins.
+			if fi.IsDir() {
+				continue
 			}
-			moved = true
-		}
-
-		// rollback puts the pre-existing file back if we moved one aside. Its own
-		// failure is joined into the returned error so the user learns the target
-		// is now in an inconsistent state instead of it being silently swallowed.
-		rollback := func() error {
-			if !moved {
-				return nil
+			// Windows refuses a rename over a read-only file.
+			if runtime.GOOS == "windows" && fi.Mode().Perm()&0200 == 0 {
+				_ = os.Chmod(targetPath, 0600)
 			}
-			return os.Rename(targetPath+".pre-restore", targetPath)
 		}
 
 		if err := os.MkdirAll(filepath.Dir(targetPath), 0700); err != nil {
-			return errors.Join(ErrRestoreFailed, err, rollback())
+			return errors.Join(ErrRestoreFailed, err)
 		}
 
 		// Clamp; never trust the archive's mode bits (a restored private key must
@@ -379,11 +367,7 @@ func RestoreBackup(backupPath, sshDir, vaultDir string, identity age.Identity) e
 			mask = 0644
 		}
 		if err := fsutil.WriteAtomic(targetPath, fileData, os.FileMode(header.Mode).Perm()&mask); err != nil {
-			return errors.Join(ErrRestoreFailed, err, rollback())
-		}
-
-		if moved {
-			_ = os.Remove(targetPath + ".pre-restore")
+			return errors.Join(ErrRestoreFailed, err)
 		}
 		// The audit ages keys by mtime; a restore must not make them look new.
 		if !header.ModTime.IsZero() {

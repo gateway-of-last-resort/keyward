@@ -681,7 +681,7 @@ func TestAudit_QuotedAndTrueFalseValues(t *testing.T) {
 // list and backups, so the audit is where they show up.
 func TestAudit_LeftoverFiles(t *testing.T) {
 	dir := t.TempDir()
-	for _, name := range []string{"id_work.rotate-tmp", ".tmp-123", "config.pre-restore", "notes.txt"} {
+	for _, name := range []string{"id_work.rotate-tmp", ".tmp-123", "config", "config.pre-restore", "notes.txt"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -698,5 +698,31 @@ func TestAudit_LeftoverFiles(t *testing.T) {
 	}
 	if strings.Join(got, ",") != ".tmp-123,config.pre-restore,id_work.rotate-tmp" {
 		t.Errorf("leftovers reported: %v", got)
+	}
+}
+
+// An interrupted restore of an older keyward could leave a file only under its
+// .pre-restore name. Removing that would lose it, so the advice is to rename it.
+func TestAudit_SetAsideFileWithoutItsOriginal(t *testing.T) {
+	dir := t.TempDir()
+	set := filepath.Join(dir, "id_work.pre-restore")
+	if err := os.WriteFile(set, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var found []audit.AuditResult
+	for _, r := range audit.Run(nil, nil, dir).Results {
+		if r.KeyPath == set {
+			found = append(found, r)
+		}
+	}
+	if len(found) != 1 || found[0].Message != audit.MessageSetAside || found[0].Severity != audit.Warning {
+		t.Fatalf("findings for the file set aside: %+v", found)
+	}
+	want := "mv " + set + " " + filepath.Join(dir, "id_work")
+	if runtime.GOOS == "windows" {
+		want = "id_work"
+	}
+	if fix := found[0].Fix; !strings.Contains(fix, want) || strings.Contains(fix, "rm ") {
+		t.Errorf("fix = %q, want it to put the file back", fix)
 	}
 }

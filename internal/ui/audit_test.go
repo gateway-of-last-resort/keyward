@@ -241,6 +241,19 @@ func TestAudit_RemovesOnlyLeftovers(t *testing.T) {
 	}
 }
 
+// The file may be the only copy of a key, so it is put back, not removed.
+func TestAudit_KeepsAFileSetAsideWithoutItsOriginal(t *testing.T) {
+	m := sizedAudit(80, 17, finding("/s/id_a.pre-restore", audit.Warning, audit.MessageSetAside))
+	m.sshDir = "/s"
+	_, cmd := m.update(k("d"))
+	if msg, ok := runCmd(cmd).(statusMsg); !ok || msg.level != statusNotice || !strings.Contains(msg.text, "id_a") {
+		t.Errorf("d on a file set aside: got %#v, want a notice naming the original", runCmd(cmd))
+	}
+	if hints := hintsOf(m.bindings()); strings.Contains(hints, "d remove") {
+		t.Errorf("hints offer removal of the only copy: %q", hints)
+	}
+}
+
 func TestAudit_DetailsPaneWhenWide(t *testing.T) {
 	r := finding("/home/u/.ssh/id_a", audit.Critical, "Private key must have passphrase")
 	r.Fix = "Use Keyward to generate a new Ed25519 key"

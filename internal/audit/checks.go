@@ -478,6 +478,10 @@ func checkSSHAgent() []AuditResult {
 	return results
 }
 
+// MessageSetAside is the finding about a file that exists only under the name
+// an interrupted restore gave it, so it must be put back rather than removed.
+const MessageSetAside = "Set aside by a restore, the original is missing"
+
 // newCheckLeftoverFiles reports working files an interrupted write, rotation
 // or restore left in the SSH dir. The key list and backups leave them out, so
 // a private key they hold would otherwise sit there unseen.
@@ -493,6 +497,22 @@ func newCheckLeftoverFiles(dir string) SystemCheck {
 				continue
 			}
 			path := filepath.Join(dir, e.Name())
+			if original, ok := strings.CutSuffix(path, fsutil.SetAsideSuffix); ok {
+				if _, err := os.Lstat(original); errors.Is(err, os.ErrNotExist) {
+					fix := "Put it back: mv " + path + " " + original
+					if runtime.GOOS == "windows" {
+						fix = "Rename it back to " + filepath.Base(original)
+					}
+					results = append(results, AuditResult{
+						KeyPath:  path,
+						Severity: Warning,
+						Category: CategorySystem,
+						Message:  MessageSetAside,
+						Fix:      fix,
+					})
+					continue
+				}
+			}
 			fix := "Check what it holds, then remove it: rm " + path
 			if runtime.GOOS == "windows" {
 				// cmd.exe has no rm and does not expand the ~ the TUI shows.

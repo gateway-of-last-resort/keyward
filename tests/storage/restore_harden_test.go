@@ -3,6 +3,8 @@ package storage_test
 import (
 	"archive/tar"
 	"bytes"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -281,9 +283,6 @@ func TestRestore_WritesThroughSymlink(t *testing.T) {
 	if got, _ := os.ReadFile(target); string(got) != "Host new\n" {
 		t.Errorf("link target = %q, want the restored content", got)
 	}
-	if _, err := os.Lstat(target + ".pre-restore"); err == nil {
-		t.Error("a .pre-restore copy was left next to the link target")
-	}
 	if fi, err := os.Lstat(dangling); err != nil || !fi.Mode().IsRegular() {
 		t.Errorf("dangling link was not replaced by the restored file (err %v)", err)
 	}
@@ -413,5 +412,70 @@ func TestBackup_SSHDirIsASymlink(t *testing.T) {
 		if got, err := os.ReadFile(filepath.Join(target, name)); err != nil || string(got) != want {
 			t.Errorf("%s = %q (err %v), want %q", name, got, err, want)
 		}
+	}
+}
+
+// A restore that dies halfway must not leave a key only under another name, so
+// the file it replaces has to be there under its own name the whole time.
+func TestRestore_ReplacedFileNeverGoesMissing(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a rename over an open file can briefly fail a stat on Windows")
+	}
+	sshDir := t.TempDir()
+	key := filepath.Join(sshDir, "id_ed25519")
+	if err := os.WriteFile(key, []byte("CURRENT"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	entries := make([]tarEntry, 40)
+	for i := range entries {
+		entries[i] = tarEntry{name: "id_ed25519", mode: 0o600, data: []byte("RESTORED")}
+	}
+	id := newIdentity(t)
+	archive := filepath.Join(t.TempDir(), "b.tar.age")
+	writeBackupArchive(t, archive, id, entries)
+
+	done := make(chan error, 1)
+	go func() { done <- storage.RestoreBackup(archive, sshDir, t.TempDir(), id) }()
+	missing := 0
+	for running := true; running; {
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatalf("RestoreBackup: %v", err)
+			}
+			running = false
+		default:
+			if _, err := os.Lstat(key); errors.Is(err, fs.ErrNotExist) {
+				missing++
+			}
+		}
+	}
+	if missing > 0 {
+		t.Errorf("the key was missing under its own name in %d checks during the restore", missing)
+	}
+	if got, _ := os.ReadFile(key); string(got) != "RESTORED" {
+		t.Errorf("key = %q, want the restored content", got)
+	}
+}
+
+// Windows refuses a rename over a read-only file, which is what mode 0400
+// becomes there.
+func TestRestore_ReplacesAReadOnlyFile(t *testing.T) {
+	sshDir := t.TempDir()
+	key := filepath.Join(sshDir, "id_ed25519")
+	if err := os.WriteFile(key, []byte("CURRENT"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(key, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	id := newIdentity(t)
+	archive := filepath.Join(t.TempDir(), "b.tar.age")
+	writeBackupArchive(t, archive, id, []tarEntry{{name: "id_ed25519", mode: 0o600, data: []byte("RESTORED")}})
+	if err := storage.RestoreBackup(archive, sshDir, t.TempDir(), id); err != nil {
+		t.Fatalf("RestoreBackup: %v", err)
+	}
+	if got, _ := os.ReadFile(key); string(got) != "RESTORED" {
+		t.Errorf("key = %q, want the restored content", got)
 	}
 }

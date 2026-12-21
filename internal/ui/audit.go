@@ -238,9 +238,9 @@ func (m auditModel) keyOf(r audit.AuditResult) (keys.Key, bool) {
 }
 
 // isLeftover reports whether the finding is about a working file in the SSH
-// directory that app.RemoveLeftover accepts.
+// directory that app.RemoveLeftover accepts and that is safe to lose.
 func (m auditModel) isLeftover(r audit.AuditResult) bool {
-	return r.KeyPath != "" && m.sshDir != "" &&
+	return r.KeyPath != "" && m.sshDir != "" && r.Message != audit.MessageSetAside &&
 		filepath.Dir(r.KeyPath) == filepath.Clean(m.sshDir) &&
 		fsutil.IsLeftover(filepath.Base(r.KeyPath))
 }
@@ -333,6 +333,10 @@ func (m auditModel) updateKey(msg tea.KeyMsg) (auditModel, tea.Cmd) {
 		}
 		return m, func() tea.Msg { return copyMsg{text: res.KeyPath, what: "path"} }
 	case kit.KeyDelete.Is(msg):
+		if res.Message == audit.MessageSetAside {
+			original := strings.TrimSuffix(filepath.Base(res.KeyPath), fsutil.SetAsideSuffix)
+			return m, showStatus(statusNotice, kit.StripControl(original)+" is missing, so put this file back instead")
+		}
 		if !m.isLeftover(res) {
 			return m, showStatus(statusNotice, "only leftover working files can be removed here")
 		}
