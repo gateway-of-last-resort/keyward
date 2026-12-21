@@ -101,7 +101,10 @@ func writeAuditText(w io.Writer, r audit.AuditReport) {
 		if target == "" {
 			target = string(res.Category)
 		}
-		fmt.Fprintf(w, "%-9s %s: %s\n", res.Severity, displaySafe(target), res.Message)
+		if res.Line > 0 {
+			target = fmt.Sprintf("%s:%d", target, res.Line)
+		}
+		fmt.Fprintf(w, "%-9s %s: %s\n", res.Severity, displaySafe(target), displaySafe(res.Message))
 		if res.Fix != "" {
 			fmt.Fprintf(w, "          fix: %s\n", displaySafe(res.Fix))
 		}

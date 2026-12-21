@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -207,6 +208,43 @@ func TestCheckForwardAgent(t *testing.T) {
 
 	if _, found := hasMessage(runConfigAudit(t, "Host bastion\n    ForwardAgent no\n", dir), "ForwardAgent is enabled"); found {
 		t.Error("ForwardAgent no should not be flagged")
+	}
+}
+
+// A finding about a config line names the file, the line and the block, so it
+// can be found among many hosts.
+func TestAudit_ConfigFindingsSayWhere(t *testing.T) {
+	cfg := strings.Join([]string{
+		"ForwardAgent yes",
+		"",
+		"Host web",
+		"    User git",
+		"    StrictHostKeyChecking no",
+		"Match user root",
+		"    ForwardAgent yes",
+		"Host lab *.lab",
+		"    UserKnownHostsFile ~/.ssh/known_hosts",
+		"    UserKnownHostsFile /dev/null",
+		"",
+	}, "\n")
+	want := map[string]int{
+		"ForwardAgent is enabled for every host":                                              1,
+		"StrictHostKeyChecking is disabled for Host web":                                      5,
+		"ForwardAgent is enabled for Match user root":                                         7,
+		"UserKnownHostsFile is /dev/null for Host lab *.lab (host-key verification disabled)": 10,
+	}
+	got := map[string]int{}
+	for _, r := range runConfigAudit(t, cfg, t.TempDir()) {
+		if r.Line == 0 {
+			continue
+		}
+		got[r.Message] = r.Line
+		if r.KeyPath != "config" {
+			t.Errorf("%q: path = %q, want the config file", r.Message, r.KeyPath)
+		}
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("findings with a line:\n got %v\nwant %v", got, want)
 	}
 }
 

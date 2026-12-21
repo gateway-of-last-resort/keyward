@@ -67,13 +67,26 @@ func auditTone(s audit.Severity) kit.Tone {
 	return kit.ToneInfo
 }
 
-// findingName is the short label of the file a finding is about, "-" for one
-// that is about no file (a missing ssh-agent).
-func findingName(path string) string {
-	if path == "" {
+// findingName is the short label of the file a finding is about, with the line
+// of a config finding, or "-" for one that is about no file (a missing
+// ssh-agent).
+func findingName(r audit.AuditResult) string {
+	if r.KeyPath == "" {
 		return kit.Dash("")
 	}
-	return kit.StripControl(filepath.Base(path))
+	return kit.StripControl(filepath.Base(r.KeyPath)) + lineSuffix(r)
+}
+
+// findingPath is the whole path findingName shortens.
+func findingPath(r audit.AuditResult) string {
+	return kit.Dash(kit.DisplayPath(kit.StripControl(r.KeyPath)) + lineSuffix(r))
+}
+
+func lineSuffix(r audit.AuditResult) string {
+	if r.Line == 0 {
+		return ""
+	}
+	return fmt.Sprintf(":%d", r.Line)
 }
 
 // findingID names a finding so the cursor can find it again after a rescan.
@@ -376,7 +389,7 @@ func (m auditModel) fileWidth(width int) int {
 	}
 	w := len("File")
 	for _, r := range m.items {
-		w = max(w, kit.Width(findingName(r.KeyPath)))
+		w = max(w, kit.Width(findingName(r)))
 	}
 	return min(w, limit)
 }
@@ -396,7 +409,7 @@ func (m auditModel) tableLines(width int, under bool) []string {
 		r, selected := visible[i], i == m.list.Cursor()
 		row := t.Row(
 			kit.Cell{Raw: kit.Badge(auditTone(r.Severity), string(r.Severity))},
-			kit.Cell{Text: findingName(r.KeyPath), Style: faintUnless(selected)},
+			kit.Cell{Text: findingName(r), Style: faintUnless(selected)},
 			kit.Cell{Text: r.Message},
 		)
 		lines = append(lines, kit.Row(row, width-kit.RightMargin, selected))
@@ -412,9 +425,8 @@ func (m auditModel) tableLines(width int, under bool) []string {
 func underLines(r audit.AuditResult, width int) []string {
 	indent := strings.Repeat(" ", 2+kit.BadgeWidth+2)
 	room := width - len(indent) - len("file  ") - kit.RightMargin
-	path := kit.Dash(kit.DisplayPath(kit.StripControl(r.KeyPath)))
 	return []string{
-		indent + kit.Faint("file  "+kit.FitLeft(path, room)),
+		indent + kit.Faint("file  "+kit.FitLeft(findingPath(r), room)),
 		indent + kit.Faint("fix   "+kit.FitRight(kit.Dash(fixText(r)), room)),
 	}
 }
@@ -426,15 +438,14 @@ func (m auditModel) detailLines(width int) []string {
 		return nil
 	}
 	const labelW = 8
-	title := findingName(r.KeyPath)
+	title := findingName(r)
 	if r.KeyPath == "" {
 		title = string(r.Category)
 	}
 	out := []string{kit.Section(title, width), ""}
 	out = append(out, kit.KV("Severity", kit.Badge(auditTone(r.Severity), string(r.Severity)), labelW))
 	out = append(out, detailRows(width, labelW, "Finding", kit.StripControl(r.Message))...)
-	path := kit.Dash(kit.DisplayPath(kit.StripControl(r.KeyPath)))
-	out = append(out, detailRows(width, labelW, "File", path)...)
+	out = append(out, detailRows(width, labelW, "File", findingPath(r))...)
 	return append(out, detailRows(width, labelW, "Fix", kit.Dash(fixText(r)))...)
 }
 

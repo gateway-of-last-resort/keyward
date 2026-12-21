@@ -63,6 +63,32 @@ func TestAudit_ShowsTheFileOfEachFinding(t *testing.T) {
 	}
 }
 
+// A finding about a config line shows the line next to the file name, and c
+// still copies a path that opens.
+func TestAudit_ShowsTheLineOfAConfigFinding(t *testing.T) {
+	r := finding("/home/u/.ssh/config", audit.Warning, "ForwardAgent is enabled for Host web")
+	r.Line = 14
+	for width, wants := range map[int][]string{
+		80:  {"config:14  ForwardAgent is enabled for Host web", "file  /home/u/.ssh/config:14"},
+		160: {"config:14  ForwardAgent is enabled for Host web", "── config:14", "/home/u/.ssh/config:14"},
+	} {
+		view := sizedAudit(width, 24, r).view()
+		for _, want := range wants {
+			if !strings.Contains(view, want) {
+				t.Errorf("width %d: view lacks %q:\n%s", width, want, view)
+			}
+		}
+	}
+
+	_, cmd := sizedAudit(80, 24, r).update(k("c"))
+	if cmd == nil {
+		t.Fatal("c copied nothing")
+	}
+	if msg, ok := cmd().(copyMsg); !ok || msg.text != r.KeyPath {
+		t.Errorf("c copies %#v, want %q", cmd(), r.KeyPath)
+	}
+}
+
 func TestAudit_MostSevereFirst(t *testing.T) {
 	m := sizedAudit(80, 17,
 		finding("", audit.Info, "info"),

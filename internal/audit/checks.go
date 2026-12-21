@@ -331,12 +331,14 @@ func checkDuplicateKeys(allKeys []keys.Key) []AuditResult {
 func checkStrictHostKeyChecking(cfg *config.Config) []AuditResult {
 	var results []AuditResult
 	for _, scope := range configScopes(cfg) {
-		if value, found := config.GetParam(scope, "StrictHostKeyChecking"); found {
-			if config.DisablesHostKeyChecking(value[0]) {
+		if value, found := config.GetParamWithLine(scope, "StrictHostKeyChecking"); found {
+			if config.DisablesHostKeyChecking(value[0].Value) {
 				results = append(results, AuditResult{
+					KeyPath:  cfg.Path,
+					Line:     value[0].Line,
 					Severity: Warning,
 					Category: CategoryConfig,
-					Message:  "StrictHostKeyChecking is disabled by configuration",
+					Message:  "StrictHostKeyChecking is disabled for " + scopeName(scope),
 					Fix:      "Set StrictHostKeyChecking to 'accept-new' in config",
 				})
 			}
@@ -532,15 +534,28 @@ func configScopes(cfg *config.Config) []*config.Block {
 	return scopes
 }
 
+// scopeName says which connections the lines of a config scope apply to.
+func scopeName(b *config.Block) string {
+	switch {
+	case b.IsGlobal:
+		return "every host"
+	case b.IsMatch:
+		return "Match " + b.Pattern
+	}
+	return "Host " + b.Pattern
+}
+
 func checkForwardAgent(cfg *config.Config) []AuditResult {
 	var results []AuditResult
 	for _, scope := range configScopes(cfg) {
-		if value, found := config.GetParam(scope, "ForwardAgent"); found {
-			if on, _ := config.Flag(value[0]); on {
+		if value, found := config.GetParamWithLine(scope, "ForwardAgent"); found {
+			if on, _ := config.Flag(value[0].Value); on {
 				results = append(results, AuditResult{
+					KeyPath:  cfg.Path,
+					Line:     value[0].Line,
 					Severity: Warning,
 					Category: CategoryConfig,
-					Message:  "ForwardAgent is enabled",
+					Message:  "ForwardAgent is enabled for " + scopeName(scope),
 					Fix:      "Avoid 'ForwardAgent yes'; forward per-connection with 'ssh -A' only to trusted hosts",
 				})
 			}
@@ -564,11 +579,15 @@ func referencesDevNull(value string) bool {
 func checkUserKnownHostsDevNull(cfg *config.Config) []AuditResult {
 	var results []AuditResult
 	for _, scope := range configScopes(cfg) {
-		if values, found := config.GetParam(scope, "UserKnownHostsFile"); found && slices.ContainsFunc(values, referencesDevNull) {
+		values, _ := config.GetParamWithLine(scope, "UserKnownHostsFile")
+		i := slices.IndexFunc(values, func(v config.ParamResult) bool { return referencesDevNull(v.Value) })
+		if i >= 0 {
 			results = append(results, AuditResult{
+				KeyPath:  cfg.Path,
+				Line:     values[i].Line,
 				Severity: Critical,
 				Category: CategoryConfig,
-				Message:  "UserKnownHostsFile is /dev/null (host-key verification disabled)",
+				Message:  "UserKnownHostsFile is /dev/null for " + scopeName(scope) + " (host-key verification disabled)",
 				Fix:      "Remove 'UserKnownHostsFile /dev/null'; it disables host-key checking and enables MITM",
 			})
 		}

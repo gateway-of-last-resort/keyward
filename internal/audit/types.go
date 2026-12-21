@@ -36,9 +36,11 @@ const (
 	GradeF Grade = "F"
 )
 
-// AuditResult is a single finding produced by a check function.
+// AuditResult is a single finding produced by a check function. KeyPath is the
+// file it is about, not always a key; Line is set for a line of the ssh config.
 type AuditResult struct {
 	KeyPath  string   `json:"key_path,omitempty"`
+	Line     int      `json:"line,omitempty"`
 	Severity Severity `json:"severity"`
 	Category Category `json:"category"`
 	Message  string   `json:"message"`

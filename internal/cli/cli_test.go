@@ -9,6 +9,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/gateway-of-last-resort/keyward/internal/audit"
 	"github.com/gateway-of-last-resort/keyward/internal/keys"
 )
 
@@ -251,6 +252,19 @@ func TestWriteKeysText_AlignsColumns(t *testing.T) {
 		if a, b := strings.Index(lines[0], col), strings.Index(lines[1], col); a != b || a < 0 {
 			t.Errorf("column %q starts at %d and %d, want the same offset:\n%s", col, a, b, out.String())
 		}
+	}
+}
+
+// A finding about a config line is written path:line, and a host pattern in its
+// message cannot drive the terminal.
+func TestWriteAuditText_ConfigFinding(t *testing.T) {
+	var out bytes.Buffer
+	writeAuditText(&out, audit.AuditReport{Results: []audit.AuditResult{{
+		KeyPath: "/h/.ssh/config", Line: 14, Severity: audit.Warning, Category: audit.CategoryConfig,
+		Message: "ForwardAgent is enabled for Host \x1b]0;x\x07web",
+	}}})
+	if want := "/h/.ssh/config:14: ForwardAgent is enabled for Host ]0;xweb\n"; !strings.Contains(out.String(), want) {
+		t.Errorf("output lacks %q:\n%q", want, out.String())
 	}
 }
 
