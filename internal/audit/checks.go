@@ -13,6 +13,7 @@ import (
 	"github.com/gateway-of-last-resort/keyward/internal/config"
 	"github.com/gateway-of-last-resort/keyward/internal/fsutil"
 	"github.com/gateway-of-last-resort/keyward/internal/keys"
+	"github.com/gateway-of-last-resort/keyward/pkg/crypto"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -219,6 +220,68 @@ func checkAge(key keys.Key) []AuditResult {
 		}
 	}
 	return results
+}
+
+// checkPublicHalf reports a .pub that belongs to another key than the private
+// file next to it, as a rotation or restore interrupted between the two leaves
+// it. A protected PEM key does not reveal its public half and is not checked.
+func checkPublicHalf(key keys.Key) []AuditResult {
+	if key.PrivateKeyPath == "" || key.PublicKeyPath == "" {
+		return nil
+	}
+	data, err := os.ReadFile(key.PrivateKeyPath)
+	if err != nil {
+		return nil
+	}
+	defer crypto.ZeroBytes(data)
+	own := publicHalf(data)
+	if own == nil {
+		return nil
+	}
+	pubData, err := os.ReadFile(key.PublicKeyPath)
+	if err != nil {
+		return nil
+	}
+	pub, _, _, _, err := ssh.ParseAuthorizedKey(pubData)
+	if err != nil {
+		return nil
+	}
+	if cert, ok := pub.(*ssh.Certificate); ok {
+		pub = cert.Key
+	}
+	if bytes.Equal(own.Marshal(), pub.Marshal()) {
+		return nil
+	}
+	fix := "Write the right one: ssh-keygen -y -f " + key.PrivateKeyPath + " > " + key.PublicKeyPath
+	if runtime.GOOS == "windows" {
+		// Windows PowerShell redirects as UTF-16, which ssh cannot read.
+		fix += " (in cmd.exe)"
+	}
+	return []AuditResult{{
+		KeyPath:  key.IdentityPath(),
+		Severity: Warning,
+		Category: CategoryKey,
+		Message:  "Public key file does not match the private key",
+		Fix:      fix,
+	}}
+}
+
+// publicHalf returns the public key of a private key file, or nil when the
+// file does not give it away without a passphrase.
+func publicHalf(data []byte) ssh.PublicKey {
+	raw, err := ssh.ParseRawPrivateKey(data)
+	var protected *ssh.PassphraseMissingError
+	if errors.As(err, &protected) {
+		return protected.PublicKey
+	}
+	if err != nil {
+		return nil
+	}
+	signer, err := ssh.NewSignerFromKey(raw)
+	if err != nil {
+		return nil
+	}
+	return signer.PublicKey()
 }
 
 // certExpiryNotice is how long before its end a certificate is worth mentioning.

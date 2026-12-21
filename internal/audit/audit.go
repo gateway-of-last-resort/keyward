@@ -52,6 +52,7 @@ func Run(allKeys []keys.Key, cfg *config.Config, sshDir string) AuditReport {
 		checkBitSize,
 		checkPermissions,
 		checkAge,
+		checkPublicHalf,
 		checkCertificate,
 	}
 

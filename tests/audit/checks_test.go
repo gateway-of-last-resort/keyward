@@ -3,6 +3,9 @@ package audit_test
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
 	"fmt"
 	"maps"
 	"os"
@@ -724,5 +727,86 @@ func TestAudit_SetAsideFileWithoutItsOriginal(t *testing.T) {
 	}
 	if fix := found[0].Fix; !strings.Contains(fix, want) || strings.Contains(fix, "rm ") {
 		t.Errorf("fix = %q, want it to put the file back", fix)
+	}
+}
+
+// A rotation or restore interrupted between the two halves leaves a private
+// key next to another key's .pub.
+func TestAudit_PublicHalfOfAnotherKey(t *testing.T) {
+	const message = "Public key file does not match the private key"
+	legacyPEM := func(t *testing.T, path string) {
+		t.Helper()
+		key, err := rsa.GenerateKey(rand.Reader, 2048)
+		if err != nil {
+			t.Fatal(err)
+		}
+		//nolint:staticcheck // the legacy encryption is the case under test
+		block, err := x509.EncryptPEMBlock(rand.Reader, "RSA PRIVATE KEY", x509.MarshalPKCS1PrivateKey(key), []byte("pw"), x509.PEMCipherAES256)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, pem.EncodeToMemory(block), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tt := range []struct {
+		name       string
+		passphrase string
+		otherPub   bool
+		legacy     bool
+		wantHit    bool
+	}{
+		{name: "own pub", wantHit: false},
+		{name: "own pub, protected key", passphrase: "pw", wantHit: false},
+		{name: "another key's pub", otherPub: true, wantHit: true},
+		{name: "another key's pub, protected key", passphrase: "pw", otherPub: true, wantHit: true},
+		{name: "protected PEM does not reveal its public half", legacy: true, otherPub: true, wantHit: false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			priv := filepath.Join(dir, "work_key")
+			opts := keys.GenerateOptions{Algorithm: keys.AlgorithmEd25519, Filename: "work_key", AllowEmptyPassphrase: tt.passphrase == ""}
+			opts.Passphrase = []byte(tt.passphrase)
+			if _, err := keys.GenerateKeys(dir, opts); err != nil {
+				t.Fatal(err)
+			}
+			if tt.otherPub {
+				other := t.TempDir()
+				opts.Passphrase = []byte(tt.passphrase) // GenerateKeys zeroed the first one
+				if _, err := keys.GenerateKeys(other, opts); err != nil {
+					t.Fatal(err)
+				}
+				data, err := os.ReadFile(filepath.Join(other, "work_key.pub"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(priv+".pub", data, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tt.legacy {
+				legacyPEM(t, priv)
+			}
+			ks, err := keys.Parse(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var hits []audit.AuditResult
+			for _, r := range audit.Run(ks, nil, dir).Results {
+				if r.Message == message {
+					hits = append(hits, r)
+				}
+			}
+			if !tt.wantHit {
+				if len(hits) != 0 {
+					t.Errorf("unexpected finding: %+v", hits)
+				}
+				return
+			}
+			if len(hits) != 1 || hits[0].KeyPath != priv || hits[0].Severity != audit.Warning ||
+				!strings.Contains(hits[0].Fix, "ssh-keygen -y -f "+priv+" > "+priv+".pub") {
+				t.Errorf("findings = %+v", hits)
+			}
+		})
 	}
 }
