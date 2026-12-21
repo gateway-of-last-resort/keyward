@@ -397,8 +397,7 @@ func (m configModel) summary() string {
 		if n == 0 {
 			return ""
 		}
-		icon := map[kit.Tone]string{kit.ToneDanger: "✗", kit.ToneWarning: "⚠"}[t]
-		return kit.Toned(t, fmt.Sprintf("%s%s%d", icon, sep, n))
+		return kit.Toned(t, fmt.Sprintf("%s%s%d", kit.Icon(t), sep, n))
 	}
 	long := joinParts(kit.Faint(" · "), unsaved, count(kit.ToneDanger, errs, " "), count(kit.ToneWarning, warns, " "))
 	short := joinParts(" ", unsaved, count(kit.ToneDanger, errs, ""), count(kit.ToneWarning, warns, ""))

@@ -553,7 +553,7 @@ func (f Form) errorLines(fd Field) []string {
 	indent := strings.Repeat(" ", 2+formLabelWidth+2)
 	text, paint := "✗ "+fd.err, Danger
 	if fd.warn {
-		text, paint = "⚠ "+fd.err, Warning
+		text, paint = WarnSign+" "+fd.err, Warning
 	}
 	w := max(f.valueWidth(), 8)
 	lines := Wrap(text, w)

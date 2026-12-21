@@ -37,7 +37,23 @@ const (
 	ToneDanger
 )
 
-var toneIcon = map[Tone]string{ToneOK: "✓", ToneInfo: "i", ToneWarning: "⚠", ToneDanger: "✗"}
+// WarnSign is the warning icon. main sets it to "!" on Windows, whose
+// terminal fonts have no ⚠: the glyph they fall back to spills into the next
+// cell.
+var WarnSign = "⚠"
+
+// Icon is the tone's icon, unstyled.
+func Icon(t Tone) string {
+	switch t {
+	case ToneOK:
+		return "✓"
+	case ToneInfo:
+		return "i"
+	case ToneWarning:
+		return WarnSign
+	}
+	return "✗"
+}
 
 // BadgeWidth is the cells every badge takes, so badges line up in a column:
 // "✗ CRITICAL" plus its padding.
@@ -47,7 +63,7 @@ const BadgeWidth = 12
 func Badge(t Tone, label string) string {
 	// The padding is part of the text: a separate span for it would not get
 	// badgeStart, see there.
-	badge := toneBadgeFill[t].Render(" " + Pad(toneIcon[t]+" "+label, BadgeWidth-2) + " ")
+	badge := toneBadgeFill[t].Render(" " + Pad(Icon(t)+" "+label, BadgeWidth-2) + " ")
 	if current.Terminal && strings.HasPrefix(badge, "\x1b[") {
 		return badgeStart + badge
 	}
@@ -59,7 +75,7 @@ func Badge(t Tone, label string) string {
 const badgeStart = "\x1b[22;27m"
 
 // Mark is the tone's icon alone, for places too tight for a badge.
-func Mark(t Tone) string { return toneStyle[t].Render(toneIcon[t]) }
+func Mark(t Tone) string { return toneStyle[t].Render(Icon(t)) }
 
 // Toned renders s in the tone's colour.
 func Toned(t Tone, s string) string { return toneStyle[t].Render(s) }

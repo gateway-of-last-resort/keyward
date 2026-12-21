@@ -570,3 +570,19 @@ func TestForm_AccentOnlyUnderTheCursor(t *testing.T) {
 		}
 	}
 }
+
+// main makes the warning sign "!" on Windows; every warning icon follows it.
+func TestWarnSign(t *testing.T) {
+	defer func(s string) { WarnSign = s }(WarnSign)
+	WarnSign = "!"
+	form := NewForm("Rotate key", TextField("pass", "Passphrase", "", "")).SetWarning("pass", "the key will be unencrypted")
+	for name, s := range map[string]string{
+		"badge": Badge(ToneWarning, "WARNING"),
+		"mark":  Mark(ToneWarning),
+		"form":  form.View(),
+	} {
+		if strings.Contains(s, "⚠") || !strings.Contains(s, "!") {
+			t.Errorf("%s: %q", name, s)
+		}
+	}
+}

@@ -53,7 +53,7 @@ func clearStatusAfter(token int) tea.Cmd {
 	})
 }
 
-var statusPrefix = map[statusLevel]string{statusError: "✗  ", statusNotice: "⚠  ", statusSuccess: "✓  "}
+var statusTone = map[statusLevel]kit.Tone{statusError: kit.ToneDanger, statusNotice: kit.ToneWarning, statusSuccess: kit.ToneOK}
 
 // setStatus shows text at level, replacing any current message, and starts the
 // fade timer for anything that is not an error.
@@ -138,7 +138,7 @@ func (m Model) statusLines() []string {
 	text = kit.StripControl(text)
 	// Continuation lines are indented to start under the text, not the icon.
 	// One column of gutter, matching the hints bar.
-	prefix := " " + statusPrefix[level]
+	prefix := " " + kit.Icon(statusTone[level]) + "  "
 	indent := kit.Width(prefix)
 	w := max(m.innerWidth(), indent+10)
 	wrap := func(t string) []string { return strings.Split(lipgloss.NewStyle().Width(w-indent).Render(t), "\n") }
