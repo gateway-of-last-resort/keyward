@@ -126,7 +126,10 @@ screen works out the hosts that use a key from the config each time it is shown.
 `SchemaVersion` identifies the metadata schema (see the migration policy below);
 files written before v0.6.0 omit the field and are read as version 0. The store
 is written atomically (temp → fsync → rename → `chmod 0600`), with the previous
-file moved aside as `metadata.age.bak` for rollback and crash recovery.
+file moved aside as `metadata.age.bak` for rollback and crash recovery. If
+neither file can be decrypted or parsed when the vault is opened, `metadata.age`
+is renamed to `metadata.age.damaged-<time>` and the vault opens without tags and
+notes; an I/O or permission error does not set it aside.
 
 ### Backup `.tar.age` file format
 
@@ -139,8 +142,10 @@ archive contains:
 - the metadata vault, stored under the reserved prefix `.keyward/metadata.age`.
 
 A backup skips files it cannot read and files over the 64 MiB per-file limit,
-and names them when it is written. Sockets and FIFOs are skipped, a symlink to a
-file is stored by content, and a symlink to a directory is not followed.
+and names them when it is written. Sockets, FIFOs and working files left by an
+interrupted operation (`.tmp-*`, `*.rotate-tmp`, `*.pre-restore`) are skipped, a
+symlink to a file is stored by content, and a symlink to a directory is not
+followed, except `~/.ssh` itself.
 
 Each tar entry records the file's permission bits and modification time. On
 restore, `.keyward/metadata.age` is written back into the vault directory and is
@@ -149,13 +154,15 @@ Everything else is written under `~/.ssh`. Restore is defensive:
 
 - paths are contained to their target directory: a `..` traversal entry, and an
   entry that resolves to the directory itself, are skipped;
-- only regular files are restored; a directory or link entry is skipped;
+- only regular files are restored; a directory or link entry is skipped, and so
+  is a file whose place is taken by a directory;
 - modes are clamped: a private file to at most `0600`, a `.pub` to at most `0644`;
 - the modification time from the archive is kept, so the audit's key-age check
   still sees the real age;
 - a target that is a symlink (dotfile managers link `~/.ssh/config`) is written
   through, so the link survives; a dangling link is replaced by the file;
-- an existing file is moved aside first and put back if the restore fails;
+- each file is replaced in one step (a temporary file, then a rename), so an
+  interrupted restore leaves either the old file or the restored one in place;
 - the whole archive and any single entry are size-capped (128 MiB / 64 MiB) so
   a crafted archive can't exhaust memory.
 

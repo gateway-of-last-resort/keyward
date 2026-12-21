@@ -53,13 +53,14 @@ binary.
   (`ed25519` / `rsa`), with fingerprints, comments, per-key tags & notes, and
   the config hosts that use each key.
 - **Config editor** — edit `~/.ssh/config` host-by-host with live validation
-  (bad values, values that have no effect, repeated hosts), a host filter,
-  copying and reordering hosts, comment toggling, and byte-identical round-trip
+  (bad values, values that have no effect), a host filter, duplicating and
+  reordering hosts, comment toggling, and byte-identical round-trip
   serialization. Automatic backups (last 5 kept).
 - **Security audit** — graded A–F report covering weak keys, missing
   passphrases, file permissions, risky config directives, expired or expiring
-  SSH certificates, duplicate key files, and an exposed ssh-agent socket, each
-  with a concrete `fix:` hint.
+  SSH certificates, duplicate key files, a public key that does not match its
+  private key, and an exposed ssh-agent socket. Each finding names its file (and
+  the line, for the config) and has a concrete fix.
 - **Known hosts viewer** — browse `~/.ssh/known_hosts` (host, key type,
   fingerprint, `@revoked` / `@cert-authority` markers) and forget a host in
   place; the file is rewritten atomically with its mode preserved.
@@ -67,6 +68,9 @@ binary.
   directory plus key metadata, restorable from within the TUI.
 - **Encrypted metadata vault** — tags and notes are stored encrypted at rest,
   unlocked by your master password.
+- **At home in your terminal**: the same keys on every screen, four themes, a
+  layout that fits anything from 80x24 up, and copying over ssh where the
+  terminal supports OSC 52.
 
 ## Install
 
@@ -157,20 +161,26 @@ keyward [--version] [--help]
 
 | Key | Action |
 | --- | --- |
-| `Tab` / `Shift+Tab` | Cycle screens: Keys → Audit → Config → Generate → Known Hosts → Backup → Settings |
-| `↑/↓` or `j/k` | Move within a list |
-| `Enter` | Open / confirm |
-| `Esc` | Back / cancel |
-| `/` | Search keys (Keys screen) / filter hosts (Config screen) |
-| `J` / `K` | Move the selected host down / up (Config screen) |
-| `i` | Import an external key (Keys screen) |
-| `A` | Add the selected key to ssh-agent (Detail screen) |
-| `q` | Quit (from the Keys screen) |
-| `Ctrl+C` | Quit from anywhere |
+| `Tab` / `Shift+Tab`, `1` to `6` | Switch screens: SSH Keys, Audit, Config, Known Hosts, Backup, Settings |
+| `↑/↓` or `j/k`, `g/G`, `PgUp/PgDn` | Move within a list |
+| `Enter` | Open |
+| `Esc` | Close the form, question or view on top, or clear the filter |
+| `/` | Filter the list |
+| `a` | Add: a key, a host, a parameter, a backup |
+| `i` | Import a key (SSH Keys) |
+| `e` | Edit |
+| `d` | Delete |
+| `r` | Rotate a key (in its details), rename a host, restore a backup |
+| `c` | Copy to the clipboard: a public key, a path, a value, a fingerprint |
+| `A` | Add the selected key to ssh-agent |
+| `C`, `J` / `K`, `t`, `s` | Duplicate a host, move it, comment a line out, save (Config) |
+| `y` / `n` | Answer a question |
+| `?` | Every key of the current screen |
+| `q` or `Ctrl+C` | Quit |
 
-Per-screen actions (generate, rotate, delete, copy public key, edit config,
-forget a known host, backup/restore, change master password) are shown
-contextually in the footer.
+The key hints at the bottom show what works right now. Keyward needs a terminal
+of at least 80x24. Themes (`default`, `dark`, `light`, `high contrast`) are in
+Settings; `light` is for a light terminal, `high contrast` works on both.
 
 > [!WARNING]
 > Rotate, delete, and restore modify real files under `~/.ssh`. To experiment
