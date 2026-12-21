@@ -33,8 +33,11 @@ func AgentState() Agent {
 	loaded, err := kagent.LoadedFingerprints()
 	if err != nil {
 		note := err.Error()
-		if os.Getenv("SSH_AUTH_SOCK") == "" {
+		switch {
+		case os.Getenv("SSH_AUTH_SOCK") == "":
 			note = "SSH_AUTH_SOCK is not set"
+		case errors.Is(err, kagent.ErrNoAgent):
+			note = "no agent answers at SSH_AUTH_SOCK"
 		}
 		return Agent{Note: note, Loaded: map[string]bool{}}
 	}

@@ -494,3 +494,14 @@ func TestLoad_CarriesConfigStats(t *testing.T) {
 		t.Fatalf("Load: err %v, ConfigStats %+v", err, s.ConfigStats)
 	}
 }
+
+// A socket nothing listens on is a missing agent, not an unset variable.
+func TestAgentState_NothingListens(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no ssh-agent support on Windows")
+	}
+	t.Setenv("SSH_AUTH_SOCK", filepath.Join(t.TempDir(), "agent.sock"))
+	if st := AgentState(); st.Available || st.Note != "no agent answers at SSH_AUTH_SOCK" {
+		t.Errorf("AgentState = %+v", st)
+	}
+}

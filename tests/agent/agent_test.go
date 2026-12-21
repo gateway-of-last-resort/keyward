@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/pem"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -74,9 +75,20 @@ func TestAddKey_PassphraseRequired(t *testing.T) {
 }
 
 func TestLoadedFingerprints_NoAgent(t *testing.T) {
-	t.Setenv("SSH_AUTH_SOCK", "")
-	if _, err := kagent.LoadedFingerprints(); !errors.Is(err, kagent.ErrNoAgent) {
-		t.Fatalf("err = %v, want ErrNoAgent", err)
+	for _, tc := range []struct{ name, sock string }{
+		{"SSH_AUTH_SOCK is not set", ""},
+		{"nothing listens", filepath.Join(t.TempDir(), "agent.sock")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("SSH_AUTH_SOCK", tc.sock)
+			_, err := kagent.LoadedFingerprints()
+			if !errors.Is(err, kagent.ErrNoAgent) {
+				t.Fatalf("err = %v, want ErrNoAgent", err)
+			}
+			if notSet := strings.Contains(err.Error(), "not set"); notSet != (tc.sock == "") {
+				t.Errorf("err = %v", err)
+			}
+		})
 	}
 }
 

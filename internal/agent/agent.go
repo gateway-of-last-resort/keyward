@@ -16,7 +16,7 @@ import (
 
 var (
 	// ErrNoAgent means SSH_AUTH_SOCK is unset or the socket can't be dialed.
-	ErrNoAgent = errors.New("no ssh-agent available (SSH_AUTH_SOCK not set)")
+	ErrNoAgent = errors.New("no ssh-agent available")
 	// ErrPassphraseRequired means the key is encrypted but no passphrase was given.
 	ErrPassphraseRequired = errors.New("key is passphrase-protected")
 	// ErrWrongPassphrase means the supplied passphrase did not decrypt the key.
@@ -31,7 +31,7 @@ var (
 func Dial() (agent.ExtendedAgent, func() error, error) {
 	sock := os.Getenv("SSH_AUTH_SOCK")
 	if sock == "" {
-		return nil, nil, ErrNoAgent
+		return nil, nil, fmt.Errorf("%w: SSH_AUTH_SOCK is not set", ErrNoAgent)
 	}
 	conn, err := net.Dial("unix", sock)
 	if err != nil {
