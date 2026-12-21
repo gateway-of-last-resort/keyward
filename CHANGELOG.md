@@ -7,113 +7,201 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-22
+
+The terminal UI is rebuilt so that every screen works the same way and fills the
+terminal, the config editor checks the file as you edit, the audit has new
+checks, and several ways to lose a key or an edit are closed. The vault and
+backup formats are unchanged. Command-line output gains two optional JSON
+fields, and some of its messages read differently.
+
 ### Added
 
+- **Themes.** Settings offers `default`, `dark`, `light` (for a light terminal)
+  and `high contrast` (the terminal's own colours, on a dark or a light one).
+- **`?` lists every key** that works on the current screen.
+- **A details pane on wide terminals.** From 140 columns, SSH Keys, Audit and
+  Known Hosts show the selected row's details next to the list.
 - **The config editor checks the file as you edit.** A count of errors and
   warnings sits next to the file name, a host or line with a finding carries a
-  mark, and the message appears under the line the cursor is on. It reports an
+  mark, and the message appears for the line the cursor is on. It reports an
   out-of-range `Port`, a missing or group-readable `IdentityFile`, an invalid
-  `ForwardAgent` or `StrictHostKeyChecking` value, a repeated `Host` pattern,
-  and a value that has no effect because an earlier `Host *` or a line before
-  the first `Host` already sets it (ssh keeps the first value it finds).
-- **Find hosts with `/`** in the config editor, by pattern, `HostName` or `User`.
-- **Copy a host with `c` and reorder hosts with `J`/`K`.** Order matters to ssh
-  and could only be changed in another editor.
-- **The audit reports an expired SSH certificate,** and one that expires within
-  14 days.
+  `ForwardAgent` or `StrictHostKeyChecking` value, and a value that has no
+  effect because an earlier block or a line before the first `Host` already sets
+  it (ssh keeps the first value it finds).
+- **Find hosts with `/`, duplicate one with `C` and reorder them with `J`/`K`**
+  in the config editor. Order matters to ssh and could only be changed in
+  another editor.
+- **Audit findings can be filtered and acted on.** Each names its file; `/`
+  filters, `enter` opens the key, `c` copies the path, and `d` removes a working
+  file left by an interrupted operation.
+- **Config findings say where the problem is:** the file, the line and the
+  `Host` or `Match` block. `keyward audit` prints `path:line`, and `--json` has
+  `key_path` and a new `line` field for them.
+- **The audit reports an expired SSH certificate,** one that expires within 14
+  days, and one that was issued for another key.
+- **The audit reports a public key file that does not match its private key,**
+  with the command that writes the right one. An interrupted rotation or restore
+  can leave such a pair, and copying the public key then copies the wrong one. A
+  passphrase-protected key in the old PEM format cannot be checked.
 - **The audit reports two files holding the same key.** Such copies share one
   set of tags and notes.
-- **The audit reports an ssh-agent socket that group or others can reach.**
-- **The key detail view lists the hosts that use the key,** read from the
-  `IdentityFile` lines in the config, and says when ssh offers the key by its
-  default name.
-- **RSA has its own bit size field** in the generate form. It used to share the
+- **The audit reports an ssh-agent socket that group or others can reach,** and
+  working files an interrupted write, rotation or restore left in `~/.ssh`.
+- **Known Hosts can be filtered,** and `enter` shows an entry in full.
+- **Key details list the hosts that use the key,** read from the `IdentityFile`
+  lines in the config, and say when ssh offers the key by its default name.
+  Files pulled in with `Include` are not read yet, so hosts defined there are
+  missing here, and the audit can call their keys not linked.
+- **Copying works without a clipboard tool, also over ssh.** When there is no
+  system clipboard, Keyward asks the terminal to copy (OSC 52). Some terminals
+  ignore the request, and Keyward cannot tell.
+- **RSA has its own bit size field** in the new key form. It used to share the
   comment field, so a key could not have both a comment and a chosen size.
+- **`keyward list --json` marks a file that is not a recognized key** with
+  `"unparsed": true`.
 
 ### Changed
 
-- **`keyward backup --out` also names the copy it keeps** in
-  `~/.keyward/backups`.
-- **A failed restore says why:** the archive is damaged or not a keyward backup,
-  or it was made with another master key.
-- **A wrong passphrase when adding a key to ssh-agent reads `wrong passphrase`,**
-  without the library detail that followed it.
+- **The same keys do the same thing on every screen.** `a` adds, `i` imports,
+  `e` edits, `d` deletes, `c` copies to the clipboard, `esc` closes the top
+  form, question or view, and `1` to `6` or `tab` switch screens. `g`/`G` and
+  `pgup`/`pgdn` work in every list, and no list wraps around at its ends.
+- **Generate is no longer a screen of its own.** A new key is `a` on SSH Keys,
+  and a new backup is `a` on Backup instead of `b`.
+- **Questions are answered with `y` or `n`.** Pressing the same key twice no
+  longer confirms, so a repeated `d` cannot delete a key. Saving the config asks
+  too.
+- **`q` quits from every screen,** not only from SSH Keys, and `esc` no longer
+  jumps back there.
+- **Keyward fills the terminal** instead of stopping at 120 columns, and asks
+  for at least 80x24. A smaller window shows its size and what is needed.
+- **Screens keep their cursor, filter and scroll position** when you switch
+  between them.
+- **Paths are shown as `~/…`,** and the key list names keys relative to the SSH
+  directory.
+- **A form shows an error under the field it is about,** and anything that takes
+  time shows a spinner and ignores other keys until it is done.
+- **A backup offers to save unsaved config edits first,** since it would miss
+  them otherwise. The Backup list shows each backup's date and size.
 - **Rotating a key with no passphrase asks first.** Leaving both fields empty
-  used to write an unencrypted key without a word.
+  used to write an unencrypted key without a word. The result now says where the
+  old key pair is kept.
 - **Keys with ssh's default names are not reported as unused.** `id_ed25519`,
   `id_rsa` and the like are offered by ssh without any `IdentityFile`.
-- **`ForwardAgent` accepts a socket path or a `$VARIABLE`,** and `AddKeysToAgent`
-  accepts a lifetime such as `1h`. `ForwardAgent ask` is no longer accepted: ssh
-  has no such value and would treat it as a socket path.
-- **The search and import fields in the key list are ordinary text fields,**
-  with cursor movement, and `/` reopens the current filter for editing. They
-  and the host filter of the config editor are typed at the bottom of the
-  screen, in the message area above the key hints.
+- **`ForwardAgent` accepts a socket path or a `$VARIABLE`,** and
+  `AddKeysToAgent` accepts a lifetime such as `1h`. `ForwardAgent ask` is no
+  longer accepted: ssh has no such value and would treat it as a socket path.
+- **More ssh_config keywords are recognized,** among them `TCPKeepAlive`,
+  `UseKeychain`, `ConnectionAttempts`, `GlobalKnownHostsFile` and `IPQoS`. A
+  commented-out line with one of them could not be switched back on. Values such
+  as `CanonicalizeHostname always` are accepted too.
+- **An unknown keyword is a notice, not an error.** The config editor adds a
+  keyword it does not know as written and says so, instead of refusing it.
 - **Working files left by an interrupted write, rotation or restore are not
   listed as keys** and are left out of backups.
-- **`golang.org/x/crypto` 0.59.0.**
 - **The audit no longer flags a read-only private key.** A key at `0400` is
   stricter than `0600`, yet it was reported as Critical with the advice to
   `chmod 600`. Only group or other access is a finding now, as for ssh itself.
+- **On Windows the audit no longer reports "ssh-agent not running".** The
+  OpenSSH agent there listens on a named pipe that Keyward does not use; see the
+  Windows notes in SECURITY.md.
+- **RSA keys are limited to 16384 bits,** as in `ssh-keygen`. A size such as
+  `100000` started a generation that would not finish.
+- **`keyward backup --out` also names the copy it keeps** in
+  `~/.keyward/backups`, and an empty `--out` is an error instead of being
+  ignored.
+- **`golang.org/x/crypto` 0.59.0.**
+
+### Fixed
+
+#### Keys and data
+
+- **A backup works when `~/.ssh` is a symlink to a directory.** It used to
+  report success and contain no keys.
+- **`keyward import --force` cannot lose the key it replaces.** If the public
+  half could not be written, the existing private key had already been
+  overwritten and was then removed.
+- **Creating a config cannot replace one that exists.** A config Keyward could
+  not read was shown as missing, and creating one put an empty file in its
+  place.
+- **Quitting, or restoring a backup, warns about unsaved config edits.** They
+  used to be dropped without a word.
+- **Saving the config no longer discards changes made outside Keyward.** A file
+  edited by another program while the editor was open was overwritten with the
+  editor's older copy. The editor now asks before overwriting it.
+- **Editing a long config value keeps all of it.** Anything past 512 characters
+  was cut.
+- **Damaged metadata no longer locks the vault.** If neither `metadata.age` nor
+  its backup can be read, the file is set aside as `metadata.age.damaged-<time>`
+  and the vault opens without tags and notes.
+- **Deleting or rotating one of two files that hold the same key keeps the tags
+  and note of the other.** Metadata is stored per key, and removing either copy
+  used to erase it for both.
+- **An interrupted restore no longer leaves a key only under another name.** Each
+  file was first moved aside as `*.pre-restore`; the restored one now replaces it
+  in one step. If an earlier version left such a file and its original is
+  missing, the audit says how to put it back.
+- **Restore keeps symlinks.** A `~/.ssh/config` linked into a dotfiles tree was
+  replaced by a regular file; it is now restored into the file the link points
+  to, as a config save already did. A directory, or a link to one, is never
+  replaced by a file.
+- **Restore keeps file modification times,** so restored keys no longer look
+  newly created to the key-age check.
+- **Restore writes only `metadata.age` into the vault.** A crafted archive could
+  place other files there, including a replacement `master.key`.
 - **A backup leaves out files it could never restore.** Restore refuses any file
   over 64 MiB and any archive over 128 MiB, but backup creation had no such
   limits, so one stray large file in `~/.ssh` produced archives that failed to
   restore. Such a file is now skipped and named in the result, and an archive
   over the limit is not written.
-- **Backup and restore errors say what went wrong** instead of a bare
-  "failed to restore backup file".
-- **On Windows the audit no longer reports "ssh-agent not running".** The
-  OpenSSH agent there listens on a named pipe that Keyward does not use; see
-  the Windows notes in SECURITY.md.
-- **More ssh_config keywords are recognized,** among them `TCPKeepAlive`,
-  `UseKeychain`, `ConnectionAttempts`, `GlobalKnownHostsFile` and `IPQoS`. A
-  commented-out line with one of them could not be switched back on.
-- **An unknown keyword is a notice, not an error.** The config editor adds a
-  keyword it does not know as written and says so, instead of refusing it.
-
-### Fixed
-
-- **`keyward list` keeps its columns aligned** with long paths and algorithm
-  names such as `ecdsa-sha2-nistp256`.
-- **A damaged private key without a `.pub` shows up in the key list** as not
-  recognized, with an audit warning, when it is named `id_*` or opens with a PEM
-  private key header. It used to be left out, so the file sat in `~/.ssh` unseen.
-- **Every screen fits the terminal.** At 80x24, and with long paths or many
-  keys, hosts, findings or backups, the key list, key details, audit, config
-  editor, generate form, backups and settings used to draw past the right or
-  bottom edge. The key list narrows its Name column, long values are shortened
-  with `…`, the backup list scrolls, and key details scroll with `↑`/`↓` when
-  they are taller than the screen.
-- **Deleting or rotating one of two files that hold the same key keeps the
-  tags and note of the other.** Metadata is stored per key, and removing either
-  copy used to erase it for both.
-- **Restore keeps symlinks.** A `~/.ssh/config` linked into a dotfiles tree was
-  replaced by a regular file; it is now restored into the file the link points
-  to, as a config save already did.
-- **Restore keeps file modification times,** so restored keys no longer look
-  newly created to the key-age check.
-- **Restore writes only `metadata.age` into the vault.** A crafted archive could
-  place other files there, including a replacement `master.key`.
-- **Saving the config no longer discards changes made outside Keyward.** A file
-  edited by another program while the editor was open was overwritten with the
-  editor's older copy. The editor now asks before overwriting it.
-- **Blank lines and commented-out lines keep the file's line endings.** In a
-  CRLF config a bare-LF blank line was rewritten on every save, and a line that
-  was edited and then commented out was written with a bare LF and no indent.
-- **`keyward import --force` cannot lose the key it replaces.** If the public
-  half could not be written, the existing private key had already been
-  overwritten and was then removed.
-- **Control characters in config parameters, backup file names and messages are
-  not sent to the terminal.** Host patterns and comments were already cleaned;
-  parameter keys and values were not.
-- **An unreadable `~/.ssh/config` is reported by the audit** instead of being
-  treated as absent, which skipped every config check without a word.
+- **An empty file left by an interrupted backup is not taken for a backup.** It
+  counted towards the five that are kept and could push out a real one.
 - **A failed metadata reload after a restore is reported,** and nothing is saved
   over the restored file until Keyward is restarted. A failed save of the SSH
   directory setting is reported too.
 - **A second Enter during a master password change is ignored.** It started
   another change against the same file and could end in a false "wrong
   password".
+
+#### Config and audit
+
+- **A trailing `# comment` is read as a comment,** as ssh does. `Port 2222 #
+  web` was reported as an invalid port, and the audit missed
+  `StrictHostKeyChecking no # lab`.
+- **Quoted values and `true`/`false` are read as ssh reads them,** so the audit
+  sees `StrictHostKeyChecking "no"` and `ForwardAgent true`.
+- **Blank lines and commented-out lines keep the file's line endings.** In a
+  CRLF config a bare-LF blank line was rewritten on every save, and a line that
+  was edited and then commented out was written with a bare LF and no indent.
+- **An unreadable `~/.ssh/config` is reported by the audit** instead of being
+  treated as absent, which skipped every config check without a word.
+- **Commands the audit suggests can be pasted as they are.** Paths were not
+  quoted, so the command for a key named `work laptop` acted on the key `work`.
+- **A key named through its `.pub` in `IdentityFile` counts as linked.**
+- **A damaged private key without a `.pub` shows up in the key list** as not
+  recognized, with an audit warning, when it is named `id_*` or opens with a PEM
+  private key header. It used to be left out, so the file sat in `~/.ssh`
+  unseen.
+
+#### Display and messages
+
+- **Every screen fits the terminal,** with long paths, many entries, and wide
+  characters such as CJK and emoji. Screens used to draw past the right or
+  bottom edge even at 80x24.
+- **The classic Windows console shows a whole frame.** Characters it cannot draw
+  are replaced there. On every terminal, an emoji built from several characters
+  is shown as its first one, because many terminals disagree on its width.
+- **Control characters in config parameters, backup file names, messages and
+  copied public keys are not sent to the terminal or the clipboard.** Host
+  patterns and comments were already cleaned on screen.
+- **Backup and restore errors say what went wrong** instead of a bare "failed to
+  restore backup file". An archive that cannot be decrypted is reported as
+  damaged or not a keyward backup, or as made with another master key.
+- **ssh-agent messages name the cause:** a wrong passphrase, a public key given
+  instead of a private one, or an `SSH_AUTH_SOCK` that nothing listens on.
+- **`keyward list` and `keyward agent list` keep their columns aligned** with
+  long paths and algorithm names such as `ecdsa-sha2-nistp256`.
 
 ## [1.1.0] - 2026-10-22
 
@@ -571,7 +659,8 @@ Initial public release.
   key (argon2id → ChaCha20-Poly1305 → age X25519 identity).
 - `--version` and `--help` flags.
 
-[Unreleased]: https://github.com/gateway-of-last-resort/keyward/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/gateway-of-last-resort/keyward/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/gateway-of-last-resort/keyward/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/gateway-of-last-resort/keyward/compare/v1.0.3...v1.1.0
 [1.0.3]: https://github.com/gateway-of-last-resort/keyward/compare/v1.0.2...v1.0.3
 [1.0.2]: https://github.com/gateway-of-last-resort/keyward/compare/v1.0.1...v1.0.2
