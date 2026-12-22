@@ -35,15 +35,14 @@ const (
 	versionV2 byte = 0x02
 
 	argon2idTime    uint32 = 3
-	argon2idMemory  uint32 = 64 * 1024 // в KiB
+	argon2idMemory  uint32 = 64 * 1024 // KiB
 	argon2idThreads byte   = 4
 	argon2idKeyLen  uint32 = 32
 
-	// Upper bounds on the argon2 parameters read from an untrusted file header.
-	// Keyward always writes the fixed values above; a file requesting far more is
-	// corrupt or hostile. Passing an unbounded memory value straight to argon2
-	// would let a crafted or bit-flipped master.key allocate gigabytes and hang
-	// or OOM the process on unlock. Generous headroom is left for a future bump.
+	// Upper bounds on the argon2 parameters read from the file header, checked
+	// before argon2 runs: a crafted or bit-flipped master.key could otherwise
+	// allocate gigabytes and hang or OOM the unlock. Keyward writes the values
+	// above; the headroom is for a future bump.
 	maxArgon2Time    uint32 = 64
 	maxArgon2Memory  uint32 = 1 << 20 // KiB (1 GiB)
 	maxArgon2Threads byte   = 64
@@ -83,7 +82,9 @@ func writeMasterKey(path string, identity *age.X25519Identity, password string) 
 	// array cannot be zeroed and lingers on the heap until GC. This residual
 	// window is imposed by age's string-only API; we minimize it by using the
 	// value inline rather than binding it to a variable. See SECURITY.md.
-	encrypted := cipher.Seal(nil, nonce, []byte(identity.String()), header)
+	secret := []byte(identity.String())
+	defer ZeroBytes(secret)
+	encrypted := cipher.Seal(nil, nonce, secret, header)
 
 	tmp, err := os.CreateTemp(filepath.Dir(path), "master.key.tmp*")
 	if err != nil {
@@ -209,9 +210,7 @@ func LoadMasterKey(path, password string) (age.Identity, error) {
 	if errors.Is(err, os.ErrNotExist) {
 		// A crash during a password change or write can leave only the .bak
 		// (ChangeMasterKeyPassword renames the current key aside before writing
-		// the replacement). Promote it to the primary path and continue, mirroring
-		// the metadata store's .bak recovery, so the vault is never lost to an
-		// interrupted rewrite.
+		// the replacement). Promote it to the primary path and continue.
 		bak := path + ".bak"
 		if _, bakErr := os.Stat(bak); bakErr != nil {
 			return nil, ErrMasterKeyNotFound
@@ -266,9 +265,6 @@ func LoadMasterKey(path, password string) (age.Identity, error) {
 	if time == 0 || memory == 0 || threads == 0 {
 		return nil, ErrCorruptedMasterKey
 	}
-	// Reject implausible KDF parameters before argon2 tries to honour them: an
-	// unbounded memory value from a crafted or corrupt file would otherwise hang
-	// or exhaust memory on unlock (found by FuzzLoadMasterKey).
 	if time > maxArgon2Time || memory > maxArgon2Memory || threads > maxArgon2Threads {
 		return nil, ErrCorruptedMasterKey
 	}
@@ -296,7 +292,7 @@ func LoadMasterKey(path, password string) (age.Identity, error) {
 
 	// string(decrypted) copies the secret into a Go string that ParseX25519Identity
 	// requires; like the write path, that string's backing array can't be zeroed
-	// and survives until GC. Same age-API limitation, same residual window — the
+	// and survives until GC. Same age-API limitation, same residual window: the
 	// decrypted []byte itself is still zeroed above. See SECURITY.md.
 	identity, err := age.ParseX25519Identity(string(decrypted))
 	if err != nil {
@@ -310,9 +306,8 @@ func LoadMasterKey(path, password string) (age.Identity, error) {
 		_ = os.Remove(path + ".bak")
 	}
 
-	// Transparently upgrade a legacy v1 file to the authenticated v2 format on
-	// first successful unlock. Best-effort: a migration failure must not fail the
-	// unlock, so the error is ignored and the still-valid v1 file keeps working.
+	// A v1 file is rewritten as v2 on first unlock. A failed migration must not
+	// fail the unlock: the v1 file still works.
 	if version == versionV1 {
 		_ = writeMasterKey(path, identity, password)
 	}

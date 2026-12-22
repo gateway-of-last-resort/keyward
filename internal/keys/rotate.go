@@ -5,6 +5,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+
+	"github.com/gateway-of-last-resort/keyward/internal/fsutil"
 )
 
 var (
@@ -70,7 +72,7 @@ func RotateKey(key Key, opts GenerateOptions) (newKey Key, bakPath string, err e
 
 	// The .bak copies must be durable before the live names are replaced, or a
 	// crash could leave neither the old key nor the new one on disk.
-	if err := syncDir(dir); err != nil {
+	if err := fsutil.SyncDir(dir); err != nil {
 		cleanup := []error{os.Remove(tmpPriv), os.Remove(tmpPub), os.Remove(privBak)}
 		if oldPub != "" {
 			cleanup = append(cleanup, os.Remove(pubBak))
@@ -99,7 +101,7 @@ func RotateKey(key Key, opts GenerateOptions) (newKey Key, bakPath string, err e
 
 	// The swap has happened; a failed directory fsync can't undo it, and
 	// reporting failure here would leave the caller tracking the old key.
-	_ = syncDir(dir)
+	_ = fsutil.SyncDir(dir)
 
 	tmpKey.PrivateKeyPath = livePriv
 	tmpKey.PublicKeyPath = newPub

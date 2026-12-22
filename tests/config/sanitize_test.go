@@ -35,11 +35,6 @@ func TestValidateParamValue_RejectsControlChars(t *testing.T) {
 func TestMutators_StripControlChars(t *testing.T) {
 	const inject = "22\nProxyCommand touch /tmp/pwned"
 
-	t.Run("SetParam", func(t *testing.T) {
-		c := config.ParseBytes("cfg", []byte("Host web\n    Port 22\n"))
-		config.SetParam(&c.Blocks[0], "Port", []string{inject})
-		assertNoInjectedDirective(t, &c)
-	})
 	t.Run("AddParam", func(t *testing.T) {
 		c := config.ParseBytes("cfg", []byte("Host web\n    HostName example.com\n"))
 		config.AddParam(&c.Blocks[0], "Port", inject)

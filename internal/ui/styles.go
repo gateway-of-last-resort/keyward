@@ -7,142 +7,116 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/gateway-of-last-resort/keyward/internal/audit"
+	"github.com/gateway-of-last-resort/keyward/internal/ui/kit"
 )
 
-// contentWidth is the standard render width for all screens.
-const contentWidth = 120
+// ── Theme ────────────────────────────────────────────────────────────────────
 
-// ── Colour palette ────────────────────────────────────────────────────────────
+// th is the theme in use, kept in step with the kit's by applyTheme.
+var th kit.Theme
 
-var (
-	// Base
-	ColorBg      = lipgloss.Color("#0F0F13")
-	ColorSurface = lipgloss.Color("#1A1A1F")
-	ColorSelBg   = lipgloss.Color("#2E2B45") // selection highlight — brighter, faint purple tint
-	ColorBorder  = lipgloss.Color("#2A2A33")
-	ColorFg      = lipgloss.Color("#E0E0E8")
+func init() { applyTheme(kit.Current()) }
 
-	// Accents
-	ColorMint     = lipgloss.Color("#00E5A0")
-	ColorPurple   = lipgloss.Color("#7C3AED")
-	ColorLavender = lipgloss.Color("#C084FC")
-	ColorPink     = lipgloss.Color("#FF6B9D")
-
-	// Status
-	ColorError   = lipgloss.Color("#FF4D6D")
-	ColorWarning = lipgloss.Color("#F59E0B")
-
-	// Derived
-	colorDim = lipgloss.Color("#4A4A5A") // muted secondary text
-	// colorComment tones commented-out config lines down without hiding them.
-	// Dimmer than body text, but well clear of ColorBorder — that is the frame
-	// colour and sits about 1.5:1 against the background, i.e. unreadable as text.
-	colorComment = lipgloss.Color("#6B6B80")
-	colorInfo    = ColorLavender // info severity → lavender
-)
-
-// ── Aliases used by screen files ─────────────────────────────────────────────
-
-var (
-	colBorder  = ColorBorder
-	colText    = ColorFg
-	colTextDim = colorDim
-	colLabel   = ColorLavender
-	colGreen   = ColorMint
-	colYellow  = ColorWarning
-	colRed     = ColorError
-	colCyan    = colorInfo
-)
-
-// ── Shared styles ─────────────────────────────────────────────────────────────
-
-var (
-	dimStyle = lipgloss.NewStyle().Foreground(colorDim)
-
-	labelStyle = lipgloss.NewStyle().Foreground(ColorLavender).Bold(true)
-
-	okStyle = lipgloss.NewStyle().Foreground(ColorMint)
-
-	selectedRowStyle = lipgloss.NewStyle().
-				Background(ColorSelBg).
-				Foreground(ColorMint).
-				Bold(true)
-
-	// selAccentStyle draws the mint bar in the selected row's left gutter.
-	selAccentStyle = lipgloss.NewStyle().Foreground(ColorMint).Bold(true)
-
-	sectionHeaderStyle = lipgloss.NewStyle().
-				Bold(true).
-				Foreground(ColorLavender).
-				PaddingLeft(3).
-				BorderStyle(lipgloss.NormalBorder()).
-				BorderBottom(true).
-				BorderForeground(ColorBorder)
-
-	severityStyle = map[audit.Severity]lipgloss.Style{
-		audit.Critical: lipgloss.NewStyle().Foreground(ColorError).Bold(true),
-		audit.Warning:  lipgloss.NewStyle().Foreground(ColorWarning),
-		audit.Info:     lipgloss.NewStyle().Foreground(ColorLavender),
-	}
-
-	severityBadge = map[audit.Severity]lipgloss.Style{
-		audit.Critical: lipgloss.NewStyle().
-			Background(lipgloss.Color("#3D0A14")).
-			Foreground(ColorError).
-			Bold(true).
-			Padding(0, 1),
-		audit.Warning: lipgloss.NewStyle().
-			Background(lipgloss.Color("#2D1F00")).
-			Foreground(ColorWarning).
-			Padding(0, 1),
-		audit.Info: lipgloss.NewStyle().
-			Background(lipgloss.Color("#1A1030")).
-			Foreground(ColorLavender).
-			Padding(0, 1),
-	}
-
-	// okBadgeStyle is the "no issues" pill; it mirrors severityBadge so the
-	// Status column reads as a consistent row of badges.
-	okBadgeStyle = lipgloss.NewStyle().
-			Background(lipgloss.Color("#06251A")).
-			Foreground(ColorMint).
-			Padding(0, 1)
-)
-
-// badgeTextWidth is the padded rune width shared by every status badge so the
-// pills line up in a column ("✗ CRITICAL" is the widest at 10).
-const badgeTextWidth = 10
-
-// padBadgeLabel right-pads label with spaces to badgeTextWidth runes.
-func padBadgeLabel(label string) string {
-	if runes := []rune(label); len(runes) < badgeTextWidth {
-		return label + strings.Repeat(" ", badgeTextWidth-len(runes))
-	}
-	return label
+// applyTheme makes t the theme in use and rebuilds the kit's styles and these.
+func applyTheme(t kit.Theme) {
+	kit.SetTheme(t)
+	th = t
+	buildStyles()
 }
 
-// selectedRow renders body as the highlighted row of a list: a mint accent bar
-// in the left gutter followed by body on the selection background. body must not
-// include the leading two-space gutter that unselected rows carry ("  " + body);
-// selectedRow supplies an equal-width gutter so columns stay aligned.
-func selectedRow(body string) string {
-	return selAccentStyle.Render("▎") + selectedRowStyle.Render(" "+body)
-}
+// ── Styles ───────────────────────────────────────────────────────────────────
 
-// rowGutter returns the two-column left gutter for a form/menu row: a mint accent
-// bar when focused, two spaces otherwise, so focused and unfocused rows keep the
-// same content column.
-func rowGutter(focused bool) string {
-	if focused {
-		return selAccentStyle.Render("▎") + " "
+// Every style lives here and is rebuilt from th by buildStyles, so switching
+// the theme restyles every screen. A screen file holds no style of its own.
+var (
+	dimStyle     lipgloss.Style
+	warnMsgStyle lipgloss.Style
+	savedStyle   lipgloss.Style
+
+	// frame, title bar and hints bar
+	frameStyle       lipgloss.Style
+	titleAppStyle    lipgloss.Style
+	titleRightStyle  lipgloss.Style
+	titleSepStyle    lipgloss.Style
+	tabActiveStyle   lipgloss.Style
+	tabInactiveStyle lipgloss.Style
+	statusSepStyle   lipgloss.Style
+	statusBarStyle   lipgloss.Style
+	errorBarStyle    lipgloss.Style
+	statusStyle      map[statusLevel]lipgloss.Style
+
+	// forms
+	spinnerStyle lipgloss.Style
+
+	// key details
+	detailValueStyle lipgloss.Style
+
+	// config editor
+	// nameStyle is the bright default for host names and parameter values.
+	nameStyle lipgloss.Style
+	// editingParamStyle marks the key while its value is being edited in place:
+	// accent text, no fill (the accent bar carries the selection).
+	editingParamStyle lipgloss.Style
+	// commentedStyle tones commented-out config lines down without hiding them.
+	commentedStyle lipgloss.Style
+	paramKeyStyle  lipgloss.Style
+
+	// audit grade letter, A in the success colour down to F in danger
+	gradeStyles map[audit.Grade]lipgloss.Style
+)
+
+// gradeStyle is how the audit grade letter g is drawn.
+func gradeStyle(g audit.Grade) lipgloss.Style {
+	if s, ok := gradeStyles[g]; ok {
+		return s
 	}
-	return "  "
+	return gradeStyles[audit.GradeF]
 }
 
-// ── Score bar  (purple → lavender → mint gradient) ────────────────────────────
+func buildStyles() {
+	plain := lipgloss.NewStyle
+	dimStyle = plain().Foreground(th.Faint)
+	warnMsgStyle = plain().Foreground(th.Warning).Bold(true)
+	savedStyle = plain().Foreground(th.Success).Bold(true)
 
-// ScoreBar renders a progress bar of the given character width using a smooth
-// purple→lavender→mint gradient for the filled portion.
+	frameStyle = plain().Border(lipgloss.RoundedBorder()).BorderForeground(th.Border)
+	titleAppStyle = plain().Bold(true).Foreground(th.Text)
+	titleRightStyle = plain().Foreground(th.Faint)
+	titleSepStyle = plain().Foreground(th.Border)
+	tabActiveStyle = th.Selection().Padding(0, 1)
+	tabInactiveStyle = plain().Foreground(th.Faint).Padding(0, 1)
+	statusSepStyle = plain().Foreground(th.Border)
+	statusBarStyle = plain().Foreground(th.Faint)
+	errorBarStyle = plain().Foreground(th.Danger).Bold(true)
+	statusStyle = map[statusLevel]lipgloss.Style{
+		statusError:   errorBarStyle,
+		statusNotice:  warnMsgStyle,
+		statusSuccess: savedStyle,
+	}
+
+	spinnerStyle = plain().Foreground(th.Accent)
+
+	detailValueStyle = plain().Foreground(th.Text)
+
+	nameStyle = plain().Foreground(th.Text)
+	editingParamStyle = plain().Foreground(th.Accent)
+	commentedStyle = plain().Foreground(th.Comment)
+	paramKeyStyle = plain().Foreground(th.Label).Bold(th.Terminal)
+
+	gradeStyles = map[audit.Grade]lipgloss.Style{
+		audit.GradeA: plain().Bold(true).Foreground(th.Success),
+		audit.GradeB: plain().Bold(true).Foreground(th.Info),
+		audit.GradeC: plain().Bold(true).Foreground(th.Warning),
+		audit.GradeD: plain().Bold(true).Foreground(th.Caution),
+		audit.GradeF: plain().Bold(true).Foreground(th.Danger),
+	}
+}
+
+// ── Score bar ─────────────────────────────────────────────────────────────────
+
+// ScoreBar renders a progress bar of the given character width, the filled
+// part a smooth gradient through the theme's score colours, or three steps of
+// them when the theme uses the terminal's own colours.
 func ScoreBar(score, width int) string {
 	if width <= 0 {
 		return ""
@@ -152,9 +126,10 @@ func ScoreBar(score, width int) string {
 	}
 	filled := score * width / 100
 
-	r1, g1, b1 := hexRGB(ColorPurple)
-	r2, g2, b2 := hexRGB(ColorLavender)
-	r3, g3, b3 := hexRGB(ColorMint)
+	r1, g1, b1 := hexRGB(th.ScoreLow)
+	r2, g2, b2 := hexRGB(th.ScoreMid)
+	r3, g3, b3 := hexRGB(th.ScoreHigh)
+	smooth := isHex(th.ScoreLow) && isHex(th.ScoreMid) && isHex(th.ScoreHigh)
 
 	var bar strings.Builder
 	for i := 0; i < filled; i++ {
@@ -163,16 +138,27 @@ func ScoreBar(score, width int) string {
 			t = float64(i) / float64(filled-1)
 		}
 		var col lipgloss.Color
-		if t <= 0.5 {
+		switch {
+		case !smooth && t < 1.0/3:
+			col = th.ScoreLow
+		case !smooth && t < 2.0/3:
+			col = th.ScoreMid
+		case !smooth:
+			col = th.ScoreHigh
+		case t <= 0.5:
 			col = lerpColor(r1, g1, b1, r2, g2, b2, t*2)
-		} else {
+		default:
 			col = lerpColor(r2, g2, b2, r3, g3, b3, (t-0.5)*2)
 		}
 		bar.WriteString(lipgloss.NewStyle().Foreground(col).Render("█"))
 	}
-	bar.WriteString(lipgloss.NewStyle().Foreground(ColorBorder).Render(strings.Repeat("░", width-filled)))
+	bar.WriteString(lipgloss.NewStyle().Foreground(th.Border).Render(strings.Repeat("░", width-filled)))
 	return bar.String()
 }
+
+// isHex reports whether c is a "#RRGGBB" colour rather than a terminal colour
+// number.
+func isHex(c lipgloss.Color) bool { return len(c) == 7 && c[0] == '#' }
 
 // hexRGB parses a "#RRGGBB" lipgloss.Color into r, g, b components.
 func hexRGB(c lipgloss.Color) (r, g, b int) {
@@ -184,19 +170,4 @@ func hexRGB(c lipgloss.Color) (r, g, b int) {
 func lerpColor(r1, g1, b1, r2, g2, b2 int, t float64) lipgloss.Color {
 	lerp := func(a, b int) int { return a + int(float64(b-a)*t+0.5) }
 	return lipgloss.Color(fmt.Sprintf("#%02X%02X%02X", lerp(r1, r2), lerp(g1, g2), lerp(b1, b2)))
-}
-
-// scrollOffset returns the first row of a rows-high window over total items that
-// keeps cursor visible. The window moves only when the cursor crosses its top or
-// bottom edge, so moving back up a long list walks the cursor up the screen
-// instead of scrolling with it pinned to the bottom row.
-func scrollOffset(offset, cursor, rows, total int) int {
-	rows = max(rows, 1)
-	if cursor < offset {
-		offset = cursor
-	}
-	if cursor >= offset+rows {
-		offset = cursor - rows + 1
-	}
-	return max(0, min(offset, total-rows))
 }

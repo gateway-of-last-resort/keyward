@@ -2,330 +2,476 @@ package ui
 
 import (
 	"fmt"
+	"path/filepath"
+	"strconv"
 	"strings"
 
+	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/gateway-of-last-resort/keyward/internal/app"
 	"github.com/gateway-of-last-resort/keyward/internal/audit"
 	"github.com/gateway-of-last-resort/keyward/internal/keys"
+	"github.com/gateway-of-last-resort/keyward/internal/storage"
+	"github.com/gateway-of-last-resort/keyward/internal/ui/kit"
 )
 
-// keyListModel renders the main key list screen.
+// keyListModel is the SSH Keys tab: the key table with its filter and, on a
+// wide terminal, a pane about the selected key.
 type keyListModel struct {
 	width, height int
-	offset        int // first visible row; see scrollOffset
-	items         []keyListItem
-	cursor        int
-	searching     bool
-	query         string
 	sshDir        string
-	importing     bool
-	importPath    string
+	items         []keyListItem
+	shown         []int // indexes into items that pass the filter
+	list          kit.List
+	filter        kit.Filter
+	before        string   // the key selected when the filter was last opened
+	data          *appData // what the last refresh delivered
 }
 
 type keyListItem struct {
 	key      keys.Key
-	severity audit.Severity
+	severity audit.Severity // the worst finding, "" for none
 }
 
+// The Agent column is the first to give way: it shows only while the name keeps
+// this much room next to it. The split view is narrow on purpose and asks less.
+const (
+	keyNameRoom      = 40
+	keyNameRoomSplit = 28
+)
+
 func newKeyListModel(ks []keys.Key, results []audit.AuditResult, sshDir string) keyListModel {
+	m := keyListModel{
+		sshDir: sshDir,
+		items:  keyItems(ks, results),
+		filter: kit.NewFilter("name, comment or algorithm"),
+		data:   &appData{sshDir: sshDir, keys: ks, report: audit.AuditReport{Results: results}},
+	}
+	return m.rebuild("")
+}
+
+func keyItems(ks []keys.Key, results []audit.AuditResult) []keyListItem {
+	rank := map[audit.Severity]int{audit.Info: 1, audit.Warning: 2, audit.Critical: 3}
 	worst := map[string]audit.Severity{}
 	for _, r := range results {
-		cur := worst[r.KeyPath]
-		switch {
-		case r.Severity == audit.Critical:
-			worst[r.KeyPath] = audit.Critical
-		case r.Severity == audit.Warning && cur != audit.Critical:
-			worst[r.KeyPath] = audit.Warning
-		case r.Severity == audit.Info && cur == "":
-			worst[r.KeyPath] = audit.Info
+		if rank[r.Severity] > rank[worst[r.KeyPath]] {
+			worst[r.KeyPath] = r.Severity
 		}
 	}
 	items := make([]keyListItem, len(ks))
 	for i, k := range ks {
-		// Match on the key's identity (public path for a public-only key), since the
-		// audit records findings under the public path when there is no private key.
+		// The audit files findings under the identity path: the public one for a
+		// public-only key.
 		items[i] = keyListItem{key: k, severity: worst[k.IdentityPath()]}
 	}
-	return keyListModel{items: items, sshDir: sshDir}
+	return items
 }
 
-// --- keys-screen-specific styles ---
-
-// --- column widths ---
-
-const (
-	colName = 52
-	colAlgo = 14
-	colBits = 8
-	colStat = 12
-)
-
-func (m keyListModel) update(msg tea.Msg) (keyListModel, tea.Cmd) {
-	switch msg := msg.(type) {
-	case tea.KeyMsg:
-		if m.importing {
-			return m.updateImport(msg)
-		}
-		if m.searching {
-			return m.updateSearch(msg)
-		}
-		return m.updateNav(msg)
+// keysSummary is the header text of the SSH Keys tab, for a body width cells
+// wide. The agent count is left out where it would not fit.
+func keysSummary(ks []keys.Key, agent app.Agent, width int) string {
+	s := fmt.Sprintf("%d keys", len(ks))
+	if len(ks) == 1 {
+		s = "1 key"
 	}
-	return m, nil
-}
-
-func (m keyListModel) updateNav(msg tea.KeyMsg) (keyListModel, tea.Cmd) {
-	visible := m.visible()
-	switch msg.String() {
-	case "up", "k":
-		if m.cursor > 0 {
-			m.cursor--
-		}
-	case "down", "j":
-		if m.cursor < len(visible)-1 {
-			m.cursor++
-		}
-	case "enter":
-		if len(visible) > 0 {
-			return m, navigateDetail(visible[m.cursor].originalIdx)
-		}
-	case "/":
-		m.searching = true
-		m.query = ""
-		m.cursor = 0
-	case "i":
-		m.importing = true
-		m.importPath = ""
-	case "q":
-		return m, tea.Quit
-	case "esc":
-		if m.query != "" {
-			m.query = ""
-			m.cursor = 0
+	if !agent.Available {
+		return s
+	}
+	n := 0
+	for _, k := range ks {
+		if agent.Loaded[k.Fingerprint] {
+			n++
 		}
 	}
-	return m, nil
-}
-
-func (m keyListModel) updateSearch(msg tea.KeyMsg) (keyListModel, tea.Cmd) {
-	switch msg.String() {
-	case "enter":
-		m.searching = false
-	case "esc":
-		m.searching = false
-		m.query = ""
-		m.cursor = 0
-	case "backspace":
-		if len(m.query) > 0 {
-			r := []rune(m.query)
-			m.query = string(r[:len(r)-1])
-			m.cursor = 0
-		}
-	default:
-		if len(msg.Runes) > 0 {
-			m.query += string(msg.Runes)
-			m.cursor = 0
-		}
+	if full := fmt.Sprintf("%s · %d in agent", s, n); kit.Width(full) <= summaryRoom(width) {
+		return full
 	}
-	return m, nil
+	return s
 }
 
-// updateImport handles the inline "import a key" path prompt (opened with 'i').
-func (m keyListModel) updateImport(msg tea.KeyMsg) (keyListModel, tea.Cmd) {
-	switch msg.String() {
-	case "enter":
-		path := strings.TrimSpace(m.importPath)
-		m.importing = false
-		m.importPath = ""
-		if path == "" {
-			return m, nil
-		}
-		return m, importKeyCmd(m.sshDir, path)
-	case "esc":
-		m.importing = false
-		m.importPath = ""
-	case "backspace":
-		if len(m.importPath) > 0 {
-			r := []rune(m.importPath)
-			m.importPath = string(r[:len(r)-1])
-		}
-	default:
-		if len(msg.Runes) > 0 {
-			m.importPath += string(msg.Runes)
-		}
+func keyTone(s audit.Severity) (kit.Tone, string) {
+	switch s {
+	case audit.Critical:
+		return kit.ToneDanger, string(s)
+	case audit.Warning:
+		return kit.ToneWarning, string(s)
+	case audit.Info:
+		return kit.ToneInfo, string(s)
 	}
-	return m, nil
+	return kit.ToneOK, "OK"
 }
 
-type visibleItem struct {
-	keyListItem
-	originalIdx int
+// name is how the tab calls a key: its path inside the SSH directory.
+func (m keyListModel) name(k keys.Key) string {
+	return kit.StripControl(kit.RelPath(m.sshDir, k.IdentityPath()))
 }
 
-// listRows is the number of key rows that fit: height minus header (2) minus
-// search bar (2).
-func (m keyListModel) listRows() int { return max(m.height-4, 1) }
+func (m keyListModel) matches(k keys.Key, query string) bool {
+	q := strings.ToLower(query)
+	return strings.Contains(strings.ToLower(m.name(k)), q) ||
+		strings.Contains(strings.ToLower(k.Comment), q) ||
+		strings.Contains(strings.ToLower(k.Algorithm), q)
+}
 
-// syncScroll stores the scroll window for the current cursor.
-func (m keyListModel) syncScroll() keyListModel {
-	m.offset = scrollOffset(m.offset, m.cursor, m.listRows(), len(m.visible()))
+// rebuild applies the filter and puts the cursor on the key at path, or leaves
+// it where it was when that key is not shown.
+func (m keyListModel) rebuild(path string) keyListModel {
+	m.shown = nil
+	at := -1
+	for i, it := range m.items {
+		if !m.matches(it.key, m.filter.Query()) {
+			continue
+		}
+		if path != "" && it.key.IdentityPath() == path {
+			at = len(m.shown)
+		}
+		m.shown = append(m.shown, i)
+	}
+	m.list = m.list.SetLen(len(m.shown))
+	if at >= 0 {
+		m.list = m.list.Select(at)
+	}
+	return m.fit()
+}
+
+// fit gives the list the lines under the table header, keeping two back for the
+// footer when it scrolls.
+func (m keyListModel) fit() keyListModel {
+	m.list = m.list.SetRows(kit.ListRows(len(m.shown), m.height-2))
 	return m
 }
 
-func (m keyListModel) visible() []visibleItem {
-	q := strings.ToLower(m.query)
-	var out []visibleItem
-	for i, item := range m.items {
-		if q == "" ||
-			strings.Contains(strings.ToLower(item.key.IdentityPath()), q) ||
-			strings.Contains(strings.ToLower(item.key.Comment), q) ||
-			strings.Contains(strings.ToLower(item.key.Algorithm), q) {
-			out = append(out, visibleItem{item, i})
+func (m keyListModel) selected() (keys.Key, bool) {
+	if i := m.list.Cursor(); i < len(m.shown) {
+		return m.items[m.shown[i]].key, true
+	}
+	return keys.Key{}, false
+}
+
+func (m keyListModel) selectedPath() string {
+	k, ok := m.selected()
+	if !ok {
+		return ""
+	}
+	return k.IdentityPath()
+}
+
+func (m keyListModel) canCopy() bool { return m.data.clip != app.ClipboardNone }
+
+// copyBlock says why the public key of k cannot be copied, or "".
+func (m keyListModel) copyBlock(k keys.Key) string { return whyNoCopy(k, m.data.clip) }
+
+// agentBlock says why k cannot be added to the ssh-agent, or "".
+func (m keyListModel) agentBlock(k keys.Key) string {
+	return whyNoAgent(m.data.agent, k, canAddToAgent(m.data, k))
+}
+
+func (m keyListModel) typeFilter(km tea.KeyMsg) keyListModel {
+	was := m.selectedPath()
+	var changed bool
+	m.filter, changed = m.filter.Update(km, m.width-1)
+	switch {
+	case !changed:
+		return m
+	case m.filter.Typing() && m.filter.Query() != "":
+		// As on every tab: the selected key stays selected while it matches,
+		// else the first match is.
+		m = m.rebuild(was)
+		if m.selectedPath() != was {
+			m.list = m.list.Select(0)
+		}
+		return m
+	}
+	return m.unfiltered(was)
+}
+
+// unfiltered rebuilds the rows once the query is gone: on the key at was, or,
+// when the query matched nothing, on the one selected before filtering.
+func (m keyListModel) unfiltered(was string) keyListModel {
+	if was == "" {
+		was = m.before
+	}
+	return m.rebuild(was)
+}
+
+// act is what a key press does to the selected key.
+func (m keyListModel) act(km tea.KeyMsg, k keys.Key) tea.Cmd {
+	switch {
+	case kit.KeyOpen.Is(km):
+		return pushLayer(newKeyDetailModel(k, nil, nil))
+	case kit.KeyCopy.Is(km):
+		if why := m.copyBlock(k); why != "" {
+			return showStatus(statusNotice, why)
+		}
+		return func() tea.Msg {
+			line, err := app.PublicKeyLine(k)
+			return copyMsg{text: line, what: "public key", err: err}
+		}
+	case kit.KeyAgent.Is(km):
+		if why := m.agentBlock(k); why != "" {
+			return showStatus(statusNotice, why)
+		}
+		return addKeyToAgent(k)
+	case kit.KeyDelete.Is(km):
+		return askDeleteKey(k)
+	}
+	return nil
+}
+
+// ── view ─────────────────────────────────────────────────────────────────────
+
+// tableLines is the table header, the rows in view and the footer, width cells
+// wide.
+func (m keyListModel) tableLines(width int, split bool) []string {
+	algoW, bitsW := len("Algorithm"), len("Bits")
+	for _, it := range m.items {
+		algoW = max(algoW, kit.Width(algoName(it.key.Algorithm)))
+		bitsW = max(bitsW, len(strconv.Itoa(it.key.BitSize)))
+	}
+	rowW := width - 2 - kit.RightMargin // less the gutter and the margin
+	room := keyNameRoom
+	if split {
+		room = keyNameRoomSplit
+	}
+	const agentW, gaps = len("Agent"), 4 * 2
+	withAgent := m.data.agent.Available && rowW-algoW-bitsW-agentW-kit.BadgeWidth-gaps >= room
+
+	cols := []kit.Column{
+		{Title: "Name", Min: 20},
+		{Title: "Algorithm", Width: algoW, Drop: 1},
+		{Title: "Bits", Width: bitsW, Drop: 2},
+	}
+	if withAgent {
+		cols = append(cols, kit.Column{Title: "Agent", Width: agentW, Drop: 3})
+	}
+	table := kit.NewTable(rowW, append(cols, kit.Column{Title: "Status", Width: kit.BadgeWidth})...)
+
+	lines := table.Header(width)
+	switch {
+	case len(m.items) == 0:
+		return append(lines, kit.Empty("no keys · press a to create one or i to import one"))
+	case len(m.shown) == 0:
+		return append(lines, kit.Empty("no keys match the filter · esc clears it"))
+	}
+	start, end := m.list.Window()
+	for i := start; i < end; i++ {
+		row := table.Row(m.cells(m.items[m.shown[i]], withAgent)...)
+		lines = append(lines, kit.Row(row, width-kit.RightMargin, i == m.list.Cursor()))
+	}
+	return append(lines, m.list.Footer()...)
+}
+
+func (m keyListModel) cells(it keyListItem, withAgent bool) []kit.Cell {
+	k := it.key
+	name := m.name(k)
+	bits := kit.Dash("")
+	if k.BitSize > 0 {
+		bits = strconv.Itoa(k.BitSize)
+	}
+	cells := []kit.Cell{
+		{Text: name, CutHead: strings.ContainsRune(name, filepath.Separator)},
+		{Text: kit.Dash(algoName(k.Algorithm))},
+		{Text: bits},
+	}
+	if withAgent {
+		var dot kit.Cell
+		if m.data.agent.Loaded[k.Fingerprint] {
+			dot = kit.Cell{Text: "●", Style: func(s string) string { return kit.Toned(kit.ToneOK, s) }}
+		}
+		cells = append(cells, dot)
+	}
+	tone, label := keyTone(it.severity)
+	return append(cells, kit.Cell{Raw: kit.Badge(tone, label)})
+}
+
+// paneLines is the pane next to the list: what there is to know about k
+// without opening it.
+func (m keyListModel) paneLines(k keys.Key, width int) []string {
+	const labelW = 12
+	valueW := kit.KVWidth(labelW, width)
+	lines := []string{
+		" " + kit.Label(kit.FitLeft(m.name(k), width-1-kit.RightMargin)),
+		strings.TrimPrefix(kit.Rule(width+1), " "),
+	}
+	text, faint := detailValueStyle.Render, dimStyle.Render
+	add := func(label, value string, render func(...string) string) {
+		for i, l := range kit.Wrap(value, valueW) {
+			if i > 0 {
+				label = ""
+			}
+			lines = append(lines, kit.KV(label, render(l), labelW))
 		}
 	}
-	return out
+	orNone := func(label, value string) {
+		if value == "" {
+			add(label, kit.None(""), faint)
+			return
+		}
+		add(label, value, text)
+	}
+
+	var meta storage.KeyMetadata
+	if m.data.store != nil && k.Fingerprint != "" {
+		meta, _ = storage.Get(*m.data.store, k.Fingerprint)
+	}
+	var findings []audit.AuditResult
+	for _, r := range m.data.report.Results {
+		if r.KeyPath == k.IdentityPath() {
+			findings = append(findings, r)
+		}
+	}
+
+	add("Comment", kit.Dash(kit.StripControl(k.Comment)), text)
+	// A fingerprint is one word: too long for its column, it takes the next
+	// line whole rather than being split.
+	if fp := kit.Dash(k.Fingerprint); kit.Width(fp) <= valueW {
+		add("Fingerprint", fp, text)
+	} else {
+		lines = append(lines, kit.KV("Fingerprint", "", labelW), "  "+text(kit.FitRight(fp, width-2-kit.RightMargin)))
+	}
+	add("Passphrase", kit.YesNo(k.HasPassphrase, k.PrivateKeyPath != ""), text)
+	lines = append(lines, agentRows(m.data.agent, k.Fingerprint, labelW, valueW)...)
+	if hosts, known := hostsField(m.data, k); known {
+		add("Hosts", hosts, text)
+	} else {
+		add("Hosts", hosts, faint)
+	}
+	orNone("Tags", kit.StripControl(strings.Join(meta.Tags, ", ")))
+	note := strings.Split(strings.TrimSpace(meta.Note), "\n")
+	for i := range note {
+		note[i] = kit.StripControl(note[i])
+	}
+	orNone("Note", strings.Join(note, "\n"))
+
+	lines = append(lines, "", " "+kit.Label("Findings"))
+	for _, r := range findings {
+		tone, _ := keyTone(r.Severity)
+		for i, l := range kit.Wrap(kit.StripControl(r.Message), width-3-kit.RightMargin) {
+			mark := " "
+			if i == 0 {
+				mark = kit.Mark(tone)
+			}
+			lines = append(lines, " "+mark+" "+text(l))
+		}
+	}
+	if len(findings) == 0 {
+		lines = append(lines, " "+faint(kit.None("")))
+	}
+	if m.height > 0 && len(lines) > m.height {
+		lines = append(lines[:m.height-1], " "+faint("… enter shows the rest"))
+	}
+	return lines
+}
+
+// ── screen ───────────────────────────────────────────────────────────────────
+
+func (m keyListModel) setSize(w, h int) screen {
+	m.width, m.height = w, h
+	return m.fit()
+}
+
+func (m keyListModel) handle(msg tea.Msg) (screen, tea.Cmd) {
+	km, ok := msg.(tea.KeyMsg)
+	if !ok {
+		return m, nil
+	}
+	if m.filter.Typing() {
+		return m.typeFilter(km), nil
+	}
+	if list, ok := m.list.Update(km); ok {
+		m.list = list
+		return m, nil
+	}
+	switch {
+	case kit.KeyFilter.Is(km) && len(m.items) > 0:
+		if path := m.selectedPath(); path != "" {
+			m.before = path
+		}
+		m.filter = m.filter.Open()
+	case kit.KeyBack.Is(km) && m.filter.Active():
+		was := m.selectedPath()
+		m.filter = m.filter.Clear()
+		return m.unfiltered(was), nil
+	case kit.KeyAdd.Is(km):
+		return m, pushLayer(newGenerateModel(m.sshDir))
+	case kit.KeyImport.Is(km):
+		return m, pushLayer(newImportModel(m.sshDir))
+	default:
+		if k, ok := m.selected(); ok {
+			return m, m.act(km, k)
+		}
+	}
+	return m, nil
 }
 
 func (m keyListModel) view() string {
-	visible := m.visible()
-
-	// table header
-	hdr := fmt.Sprintf("  %-*s  %-*s  %-*s  %s",
-		colName, "Name",
-		colAlgo, "Algorithm",
-		colBits, "Bits",
-		"Status",
-	)
-	header := sectionHeaderStyle.PaddingLeft(0).Width(m.width).Render(hdr)
-
-	maxRows := m.listRows()
-	start := scrollOffset(m.offset, m.cursor, maxRows, len(visible))
-	end := start + maxRows
-	if end > len(visible) {
-		end = len(visible)
+	listW, paneW := m.width, 0
+	if kit.WantsSplit(m.width) && len(m.items) > 0 {
+		listW, paneW = kit.SplitWidths(m.width)
 	}
-
-	var rows strings.Builder
-	for i := start; i < end; i++ {
-		rows.WriteString(m.renderRow(visible[i], i == m.cursor) + "\n")
-	}
-	if len(visible) == 0 {
-		rows.WriteString(dimStyle.Render("  no keys found") + "\n")
-	}
-
-	// scroll indicator
-	scrollHint := ""
-	if len(visible) > maxRows {
-		scrollHint = dimStyle.Render(fmt.Sprintf("  %d–%d of %d", start+1, end, len(visible)))
-	}
-
-	// input bar: import prompt takes priority over the search/filter line.
-	inputBar := ""
-	switch {
-	case m.importing:
-		inputBar = "\n" + labelStyle.Render("import key:") + " " + m.importPath + "█" +
-			dimStyle.Render("   (path to a private key · enter · esc)")
-	case m.searching:
-		inputBar = "\n" + labelStyle.Render("/") + " " + m.query + "█"
-	case m.query != "":
-		inputBar = "\n" + dimStyle.Render("filter: "+m.query+"   (/ to edit · esc clear)")
-	}
-
-	return header + "\n" + rows.String() + scrollHint + inputBar
-}
-
-func (m keyListModel) renderRow(item visibleItem, selected bool) string {
-	// IdentityPath falls back to the public path so the row is never nameless.
-
-	name := fitLeft(safeDisplay(item.key.IdentityPath()), colName)
-	algo := pad(item.key.Algorithm, colAlgo)
-	bits := pad("—", colBits)
-	if item.key.BitSize > 0 {
-		bits = pad(fmt.Sprintf("%d", item.key.BitSize), colBits)
-	}
-
-	var statusStr string
-	if badge, ok := severityBadge[item.severity]; ok {
-		icon := map[audit.Severity]string{
-			audit.Critical: "✗",
-			audit.Warning:  "⚠",
-			audit.Info:     "i",
-		}[item.severity]
-		statusStr = badge.Render(padBadgeLabel(icon + " " + string(item.severity)))
-	} else {
-		statusStr = okBadgeStyle.Render(padBadgeLabel("✓ OK"))
-	}
-
-	body := fmt.Sprintf("%-*s  %-*s  %-*s  %s",
-		colName, name,
-		colAlgo, algo,
-		colBits, bits,
-		statusStr,
-	)
-
-	if selected {
-		return selectedRow(body)
-	}
-	return "  " + body
-}
-
-// fitLeft shortens s to n runes, prefixing with "…" if truncated.
-func fitLeft(s string, n int) string {
-	if n <= 1 {
-		return s
-	}
-	runes := []rune(s)
-	if len(runes) <= n {
-		return s
-	}
-	return "…" + string(runes[len(runes)-(n-1):])
-}
-
-// safeDisplay strips control characters from a string that came straight off
-// disk, so it can be rendered without corrupting the screen.
-//
-// Config tokens keep their raw line byte-for-byte so the file round-trips
-// exactly, which means a CRLF file carries a trailing '\r'. Printing that resets
-// the cursor to column 0 and overwrites the row already drawn there — and since
-// the panes are joined line by line, the damage spills into the neighbouring
-// pane. An escape sequence in a key comment or file name would be worse (OSC 52
-// rewrites the clipboard), so the whole control range goes, C1 included. Tabs
-// become one space rather than vanishing, so words in a comment do not glue
-// together.
-func safeDisplay(s string) string {
-	isControl := func(r rune) bool { return r < 0x20 || (r >= 0x7f && r <= 0x9f) }
-	if !strings.ContainsFunc(s, isControl) {
-		return s
-	}
-	return strings.Map(func(r rune) rune {
-		switch {
-		case r == '\t':
-			return ' '
-		case isControl(r):
-			return -1
+	lines := m.tableLines(listW, paneW > 0)
+	if paneW > 0 {
+		var pane []string
+		if k, ok := m.selected(); ok {
+			pane = m.paneLines(k, paneW)
 		}
-		return r
-	}, s)
+		lines = kit.Split(lines, pane, listW)
+	}
+	return strings.Join(lines, "\n")
 }
 
-// fitRight shortens s to n runes, appending "…" if truncated (keeps the head).
-func fitRight(s string, n int) string {
-	if n <= 1 {
-		return s
+func (m keyListModel) bindings() []key.Binding {
+	if m.filter.Typing() {
+		return m.filter.Keys()
 	}
-	runes := []rune(s)
-	if len(runes) <= n {
-		return s
+	k, ok := m.selected()
+	var out []key.Binding
+	if ok {
+		out = append(out, kit.KeyMove.Bind("move"), kit.KeyOpen.Bind("open"))
 	}
-	return string(runes[:n-1]) + "…"
+	if len(m.items) > 0 {
+		out = append(out, kit.KeyFilter.Bind("filter"))
+	}
+	if m.filter.Active() {
+		out = append(out, kit.KeyBack.Bind("clear filter"))
+	}
+	out = append(out, kit.KeyAdd.Bind("new key"), kit.KeyImport.Bind("import"))
+	if !ok {
+		return out
+	}
+	if m.copyBlock(k) == "" {
+		out = append(out, kit.KeyCopy.Bind("copy pubkey"))
+	}
+	if m.agentBlock(k) == "" {
+		out = append(out, kit.KeyAgent.Bind("add to agent"))
+	}
+	return append(out, kit.KeyDelete.Bind("delete"))
 }
 
-// pad right-pads s to width w.
-func pad(s string, w int) string {
-	runes := []rune(s)
-	if len(runes) >= w {
-		return string(runes[:w])
+func (m keyListModel) helpBindings() []key.Binding {
+	out := append(kit.ListKeys(), kit.KeyFilter.Bind("filter"), kit.KeyBack.Bind("clear filter"),
+		kit.KeyAdd.Bind("new key"), kit.KeyImport.Bind("import a key"), kit.KeyOpen.Bind("open details"))
+	if m.canCopy() {
+		out = append(out, kit.KeyCopy.Bind("copy public key"))
 	}
-	return s + strings.Repeat(" ", w-len(runes))
+	if m.data.agent.Available {
+		out = append(out, kit.KeyAgent.Bind("add to ssh-agent"))
+	}
+	return append(out, kit.KeyDelete.Bind("delete"))
+}
+
+func (m keyListModel) capturing() bool { return m.filter.Typing() }
+
+func (m keyListModel) inputLine(width int) string { return m.filter.Line(width) }
+
+func (m keyListModel) summary() string {
+	return keysSummary(m.data.keys, m.data.agent, m.width)
+}
+
+// refresh rebuilds the rows from d, keeping the filter and the selected key.
+func (m keyListModel) refresh(d *appData) screen {
+	was := m.selectedPath()
+	m.items, m.sshDir, m.data = keyItems(d.keys, d.report.Results), d.sshDir, d
+	return m.rebuild(was)
 }

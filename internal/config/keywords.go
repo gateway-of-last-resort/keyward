@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -37,6 +38,18 @@ var validSSHKeywords = map[string]struct{}{
 	"proxyusefdpass": {}, "clearallforwardings": {}, "escapechar": {},
 	"forwardx11timeout": {}, "ignoreunknown": {}, "revokedhostkeys": {},
 	"syslogfacility": {}, "tunneldevice": {}, "casignaturealgorithms": {},
+	"tcpkeepalive": {}, "connectionattempts": {}, "globalknownhostsfile": {},
+	"ipqos": {}, "logverbose": {}, "sessiontype": {}, "stdinnull": {},
+	"forkafterauthentication": {}, "knownhostscommand": {}, "requiredrsasize": {},
+	"channeltimeout": {}, "obscurekeystroketiming": {}, "tag": {},
+	"bindinterface": {}, "permitremoteopen": {}, "enablesshkeysign": {},
+	"kbdinteractivedevices": {}, "nohostauthenticationforlocalhost": {},
+	"versionaddendum": {}, "refuseconnection": {}, "warnweakcrypto": {},
+	// Apple's ssh only.
+	"usekeychain": {},
+	// Deprecated spellings ssh still accepts.
+	"pubkeyacceptedkeytypes": {}, "hostbasedkeytypes": {},
+	"challengeresponseauthentication": {},
 }
 
 func isValidSSHKeyword(key string) bool {
@@ -56,6 +69,7 @@ func IsBlockKeyword(key string) bool {
 
 var numericKeys = map[string]struct{}{
 	"port": {}, "serveraliveinterval": {}, "serveralivecountmax": {}, "connecttimeout": {},
+	"connectionattempts": {},
 }
 
 var boolKeys = map[string]struct{}{
@@ -65,12 +79,14 @@ var boolKeys = map[string]struct{}{
 	"hashknownhosts": {}, "checkhostip": {}, "gssapiauthentication": {},
 	"gssapidelegatecredentials": {}, "hostbasedauthentication": {},
 	"pubkeyauthentication": {}, "passwordauthentication": {},
+	"tcpkeepalive": {}, "usekeychain": {}, "identitiesonly": {},
 }
 
-// yesNoAskKeys accept "ask"/"confirm" in addition to yes/no, so they are not
-// validated as strict booleans (e.g. ForwardAgent yes|no|ask, AddKeysToAgent yes|no|ask|confirm).
-var yesNoAskKeys = map[string]struct{}{
-	"forwardagent": {}, "addkeystoagent": {},
+// boolExtra lists the words ssh accepts on top of yes and no for some of the
+// boolKeys.
+var boolExtra = map[string][]string{
+	"canonicalizehostname": {"always"},
+	"pubkeyauthentication": {"unbound", "host-bound"},
 }
 
 // ValidateParamValue returns a non-nil error if val is not acceptable for the given SSH keyword.
@@ -84,7 +100,7 @@ func ValidateParamValue(key, val string) error {
 	}
 	low := strings.ToLower(key)
 	if _, ok := numericKeys[low]; ok {
-		n, err := strconv.Atoi(val)
+		n, err := strconv.Atoi(Unquote(val))
 		if err != nil {
 			return fmt.Errorf("%s must be a number", key)
 		}
@@ -96,17 +112,28 @@ func ValidateParamValue(key, val string) error {
 		}
 	}
 	if _, ok := boolKeys[low]; ok {
-		switch strings.ToLower(val) {
-		case "yes", "no":
-		default:
-			return fmt.Errorf("%s must be yes or no", key)
+		extra := boolExtra[low]
+		if _, ok := Flag(val); !ok && !slices.Contains(extra, strings.ToLower(Unquote(val))) {
+			words := append([]string{"yes", "no"}, extra...)
+			return fmt.Errorf("%s must be %s or %s", key, strings.Join(words[:len(words)-1], ", "), words[len(words)-1])
 		}
 	}
-	if _, ok := yesNoAskKeys[low]; ok {
-		switch strings.ToLower(val) {
-		case "yes", "no", "ask", "confirm":
+	switch low {
+	case "forwardagent":
+		if !validForwardAgent(val) {
+			return fmt.Errorf("%s must be yes, no, an agent socket path or a $VARIABLE", key)
+		}
+	case "addkeystoagent":
+		// yes, no, ask, confirm, or a lifetime such as "1h", alone or after confirm.
+		words := strings.Fields(Unquote(val))
+		if len(words) == 0 {
+			return fmt.Errorf("value must not be empty")
+		}
+		switch first := strings.ToLower(words[0]); {
+		case first == "yes", first == "no", first == "true", first == "false", first == "ask", first == "confirm":
+		case first[0] >= '0' && first[0] <= '9':
 		default:
-			return fmt.Errorf("%s must be yes, no, ask or confirm", key)
+			return fmt.Errorf("%s must be yes, no, ask, confirm or a lifetime like 1h", key)
 		}
 	}
 	return nil

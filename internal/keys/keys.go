@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/gateway-of-last-resort/keyward/internal/fsutil"
 )
 
 // Key represents a parsed SSH key pair (or public-only key) found on disk.
@@ -49,6 +51,18 @@ func (k Key) PrivateFilePath() string {
 	return k.UnparsedPrivatePath
 }
 
+// defaultIdentityNames are the files ssh offers when no IdentityFile applies.
+var defaultIdentityNames = map[string]bool{
+	"id_rsa": true, "id_ecdsa": true, "id_ecdsa_sk": true,
+	"id_ed25519": true, "id_ed25519_sk": true,
+}
+
+// IsDefaultIdentity reports whether ssh offers the key at path to a host
+// that names no IdentityFile.
+func IsDefaultIdentity(path string) bool {
+	return defaultIdentityNames[filepath.Base(path)]
+}
+
 // IdentityPath returns the path that identifies this key: its private file,
 // falling back to the public one. Audit findings and the UI both key off this, so
 // they must resolve a key the same way.
@@ -57,6 +71,22 @@ func (k Key) IdentityPath() string {
 		return p
 	}
 	return k.PublicKeyPath
+}
+
+// unparsedKeyFile reports whether a private file that cannot be read as a key
+// and has no .pub is still listed: it is named like an ssh-keygen key or opens
+// with a PEM private key header. Other files in the SSH dir are not keys.
+func unparsedKeyFile(path string, data []byte) bool {
+	if path == "" {
+		return false
+	}
+	if strings.HasPrefix(filepath.Base(path), "id_") {
+		return true
+	}
+	firstLine, _, _ := bytes.Cut(data, []byte("\n"))
+	// A PGP key block is a private key too, but never one ssh can use.
+	return bytes.HasPrefix(firstLine, []byte("-----BEGIN")) && bytes.Contains(firstLine, []byte("PRIVATE KEY")) &&
+		!bytes.Contains(firstLine, []byte("PGP"))
 }
 
 type keyPairs struct {
@@ -85,7 +115,7 @@ func Parse(path string) ([]Key, error) {
 		}
 		filename := entry.Name()
 
-		if strings.HasSuffix(filename, ".bak") {
+		if strings.HasSuffix(filename, ".bak") || fsutil.IsLeftover(filename) {
 			continue
 		}
 
@@ -111,9 +141,11 @@ func Parse(path string) ([]Key, error) {
 		var temp Key
 		isValid := false
 		var parsedPublicKey ssh.PublicKey
+		var privateData []byte
 
 		if pair.privatePath != "" {
-			privateData, err := os.ReadFile(pair.privatePath)
+			var err error
+			privateData, err = os.ReadFile(pair.privatePath)
 			if err == nil && bytes.HasPrefix(privateData, privateFileHeader) {
 				temp.PrivateKeyPath = pair.privatePath
 
@@ -180,6 +212,10 @@ func Parse(path string) ([]Key, error) {
 
 		}
 
+		if !isValid && pair.publicPath == "" && unparsedKeyFile(pair.privatePath, privateData) {
+			temp = Key{UnparsedPrivatePath: pair.privatePath}
+			isValid = true
+		}
 		if !isValid {
 			continue
 		}

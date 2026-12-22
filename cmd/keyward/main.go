@@ -3,14 +3,17 @@ package main
 import (
 	"fmt"
 	"os"
+	"runtime"
 	"runtime/debug"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/gateway-of-last-resort/keyward/internal/app"
 	"github.com/gateway-of-last-resort/keyward/internal/audit"
 	"github.com/gateway-of-last-resort/keyward/internal/cli"
 	"github.com/gateway-of-last-resort/keyward/internal/ui"
+	"github.com/gateway-of-last-resort/keyward/internal/ui/kit"
 )
 
 // version is the build version, overridden at release time via
@@ -83,7 +86,13 @@ func main() {
 	report := audit.Run(env.Keys, env.Cfg, env.SSHDir)
 
 	ui.Version = version // show the build version in the Settings footer
+	if runtime.GOOS == "windows" {
+		kit.WarnSign = "!"
+	}
 	m := ui.New(env.Keys, env.Cfg, report, env.SSHDir, env.VaultDir)
+	if app.ConsoleHost() {
+		m = m.OnConsoleHost()
+	}
 	p := tea.NewProgram(m, tea.WithAltScreen())
 	if _, err := p.Run(); err != nil {
 		fatal(err)

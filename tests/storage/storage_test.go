@@ -3,6 +3,7 @@ package storage_test
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -168,7 +169,7 @@ func TestSaveLoad_StampsSchemaVersion(t *testing.T) {
 
 // TestLoad_LegacyFileHasZeroSchemaVersion emulates a metadata file written before
 // versioning existed (v0.5.x): its JSON has no SchemaVersion field. Load must read
-// it successfully and report SchemaVersion 0 — the backward-read guarantee that the
+// it successfully and report SchemaVersion 0: the backward-read guarantee that the
 // format-stability policy commits to.
 func TestLoad_LegacyFileHasZeroSchemaVersion(t *testing.T) {
 	dir := t.TempDir()
@@ -361,6 +362,69 @@ func TestLoad_BakRecovery(t *testing.T) {
 // TestLoad_CorruptPrimaryRecoversFromBak covers a crash where the primary file
 // exists but is truncated/corrupt while a good .bak is present. Load must
 // recover from .bak, promote it, and return the data.
+func TestLoadOrSetAside(t *testing.T) {
+	id := newIdentity(t)
+
+	t.Run("damaged and no backup", func(t *testing.T) {
+		dir := t.TempDir()
+		metaPath := filepath.Join(dir, "metadata.age")
+		if err := os.WriteFile(metaPath, []byte("garbage"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		s, setAside, err := storage.LoadOrSetAside(dir, id)
+		if err != nil || setAside == "" || len(s.Keys) != 0 {
+			t.Fatalf("LoadOrSetAside = %d keys, %q, %v", len(s.Keys), setAside, err)
+		}
+		if got, err := os.ReadFile(setAside); err != nil || string(got) != "garbage" {
+			t.Errorf("set-aside file = %q, %v", got, err)
+		}
+		if _, err := os.Stat(metaPath); !os.IsNotExist(err) {
+			t.Errorf("metadata.age still there: %v", err)
+		}
+		if err := storage.Save(&s, dir, id); err != nil {
+			t.Fatalf("Save after setting aside: %v", err)
+		}
+	})
+
+	t.Run("readable or missing is left alone", func(t *testing.T) {
+		dir := t.TempDir()
+		if _, setAside, err := storage.LoadOrSetAside(dir, id); err != nil || setAside != "" {
+			t.Fatalf("missing file: %q, %v", setAside, err)
+		}
+		s := &storage.Store{Keys: map[string]storage.KeyMetadata{}}
+		if err := storage.Put(s, testMeta("SHA256:kept")); err != nil {
+			t.Fatal(err)
+		}
+		if err := storage.Save(s, dir, id); err != nil {
+			t.Fatal(err)
+		}
+		loaded, setAside, err := storage.LoadOrSetAside(dir, id)
+		if err != nil || setAside != "" {
+			t.Fatalf("good file: %q, %v", setAside, err)
+		}
+		if _, err := storage.Get(loaded, "SHA256:kept"); err != nil {
+			t.Error("good metadata was not loaded")
+		}
+	})
+
+	t.Run("unreadable is not set aside", func(t *testing.T) {
+		if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+			t.Skip("needs POSIX permissions and a non-root user")
+		}
+		dir := t.TempDir()
+		metaPath := filepath.Join(dir, "metadata.age")
+		if err := os.WriteFile(metaPath, []byte("x"), 0o000); err != nil {
+			t.Fatal(err)
+		}
+		if _, setAside, err := storage.LoadOrSetAside(dir, id); err == nil || setAside != "" {
+			t.Fatalf("permission error must surface: %q, %v", setAside, err)
+		}
+		if _, err := os.Stat(metaPath); err != nil {
+			t.Errorf("metadata.age was moved: %v", err)
+		}
+	})
+}
+
 func TestLoad_CorruptPrimaryRecoversFromBak(t *testing.T) {
 	dir := t.TempDir()
 	id := newIdentity(t)
@@ -517,6 +581,27 @@ func TestUpdate_ModifiesMetadata(t *testing.T) {
 	}
 }
 
+// Clearing the tags hands Update a nil slice; it must still be stored as an
+// empty list, as Put stores it, not written out as null.
+func TestUpdate_KeepsEmptyLists(t *testing.T) {
+	s := &storage.Store{Keys: make(map[string]storage.KeyMetadata)}
+	if err := storage.Put(s, testMeta("SHA256:upd2")); err != nil {
+		t.Fatal(err)
+	}
+	if err := storage.Update(s, "SHA256:upd2", func(m *storage.KeyMetadata) {
+		m.Tags, m.LinkedHosts = nil, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := storage.Get(*s, "SHA256:upd2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Tags == nil || got.LinkedHosts == nil {
+		t.Errorf("Tags %#v, LinkedHosts %#v: want empty lists", got.Tags, got.LinkedHosts)
+	}
+}
+
 func TestUpdate_Errors(t *testing.T) {
 	s := &storage.Store{Keys: make(map[string]storage.KeyMetadata)}
 	noop := func(m *storage.KeyMetadata) {}
@@ -575,36 +660,6 @@ func TestDelete_Errors(t *testing.T) {
 				t.Errorf("err = %v, want %v", err, tc.wantErr)
 			}
 		})
-	}
-}
-
-// ── List ──────────────────────────────────────────────────────────────────────
-
-func TestList_SortedByFingerprint(t *testing.T) {
-	s := &storage.Store{Keys: make(map[string]storage.KeyMetadata)}
-	for _, fp := range []string{"SHA256:zzz", "SHA256:aaa", "SHA256:mmm"} {
-		if err := storage.Put(s, testMeta(fp)); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	list := storage.List(*s)
-	if len(list) != 3 {
-		t.Fatalf("want 3 keys, got %d", len(list))
-	}
-
-	want := []string{"SHA256:aaa", "SHA256:mmm", "SHA256:zzz"}
-	for i, m := range list {
-		if m.Fingerprint != want[i] {
-			t.Errorf("List[%d] = %q, want %q", i, m.Fingerprint, want[i])
-		}
-	}
-}
-
-func TestList_Empty(t *testing.T) {
-	s := storage.Store{Keys: make(map[string]storage.KeyMetadata)}
-	if list := storage.List(s); len(list) != 0 {
-		t.Errorf("want empty list, got %d items", len(list))
 	}
 }
 
@@ -698,6 +753,85 @@ func TestCreateBackup_SkipsKnownHostsAndAuthorizedKeys(t *testing.T) {
 	}
 }
 
+func TestBackup_LeavesOutWorkingFiles(t *testing.T) {
+	leftovers := []string{".tmp-123", "id_x.rotate-tmp", "id_x.rotate-tmp.pub", "id_y.pre-restore", "id_y.pre-restore.pub"}
+	sshDir := t.TempDir()
+	for _, name := range append([]string{"id_y"}, leftovers...) {
+		if err := os.WriteFile(filepath.Join(sshDir, name), []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id := newIdentity(t)
+	res, err := storage.CreateBackup(sshDir, t.TempDir(), id)
+	if err != nil {
+		t.Fatalf("CreateBackup: %v", err)
+	}
+
+	restored := t.TempDir()
+	if err := storage.RestoreBackup(res.Path, restored, t.TempDir(), id); err != nil {
+		t.Fatalf("RestoreBackup: %v", err)
+	}
+	entries, err := os.ReadDir(restored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "id_y" {
+		var names []string
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		t.Errorf("backup holds %v, want only id_y", names)
+	}
+
+	// An archive made before leftovers were left out still carries them.
+	old := filepath.Join(t.TempDir(), "old.tar.age")
+	var archived []tarEntry
+	for _, name := range leftovers {
+		archived = append(archived, tarEntry{name: name, mode: 0600, data: []byte("old")})
+	}
+	writeBackupArchive(t, old, id, archived)
+	into := t.TempDir()
+	if err := storage.RestoreBackup(old, into, t.TempDir(), id); err != nil {
+		t.Fatalf("RestoreBackup of an old archive: %v", err)
+	}
+	if entries, _ := os.ReadDir(into); len(entries) != 0 {
+		t.Errorf("restore wrote working files: %v", entries)
+	}
+}
+
+// An empty .tar.age is a name reserved by a backup that never finished. It
+// must not count toward the five kept backups and push real ones out.
+func TestCreateBackup_EmptyPlaceholdersDoNotCount(t *testing.T) {
+	sshDir, vaultDir := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(sshDir, "id_ed25519"), []byte("key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	backups := filepath.Join(vaultDir, "backups")
+	if err := os.MkdirAll(backups, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 4; i++ {
+		name := filepath.Join(backups, fmt.Sprintf("2000-01-0%d_00-00-00.tar.age", i))
+		if err := os.WriteFile(name, []byte("archive"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		empty := filepath.Join(backups, fmt.Sprintf("2000-02-0%d_00-00-00.tar.age", i))
+		if err := os.WriteFile(empty, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := storage.CreateBackup(sshDir, vaultDir, newIdentity(t)); err != nil {
+		t.Fatalf("CreateBackup: %v", err)
+	}
+	for i := 1; i <= 4; i++ {
+		name := filepath.Join(backups, fmt.Sprintf("2000-01-0%d_00-00-00.tar.age", i))
+		if _, err := os.Stat(name); err != nil {
+			t.Errorf("real backup %s was pruned: %v", filepath.Base(name), err)
+		}
+	}
+}
+
 func TestCreateBackup_ReportsSkippedUnreadable(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("relies on unix file-permission semantics")
@@ -719,7 +853,7 @@ func TestCreateBackup_ReportsSkippedUnreadable(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.Chmod(locked, 0600) })
-	// Root ignores the 0000 mode, so the file wouldn't be skipped — skip then.
+	// Root ignores the 0000 mode, so the file wouldn't be skipped: skip then.
 	if _, err := os.ReadFile(locked); err == nil {
 		t.Skip("cannot make a file unreadable (running as root?)")
 	}
@@ -961,5 +1095,67 @@ func TestCreateBackup_SameSecondKeepsBoth(t *testing.T) {
 		if err := storage.RestoreBackup(p, t.TempDir(), t.TempDir(), id); err != nil {
 			t.Errorf("restore %s: %v", filepath.Base(p), err)
 		}
+	}
+}
+
+// RestoreBackup refuses any entry over its per-file limit, so CreateBackup must
+// leave such a file out and say so instead of writing an archive that can never
+// be restored.
+func TestCreateBackup_SkipsOversizedFile(t *testing.T) {
+	sshDir, vaultDir := t.TempDir(), t.TempDir()
+	id := newIdentity(t)
+
+	if err := os.WriteFile(filepath.Join(sshDir, "id_ed25519"), []byte("good key"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Sparse, so the test neither writes nor reads 64 MiB.
+	big := filepath.Join(sshDir, "core.dump")
+	if err := os.WriteFile(big, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(big, 64<<20+1); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := storage.CreateBackup(sshDir, vaultDir, id)
+	if err != nil {
+		t.Fatalf("CreateBackup: %v", err)
+	}
+	if len(res.Skipped) != 1 || res.Skipped[0] != "core.dump" {
+		t.Fatalf("Skipped = %v, want [core.dump]", res.Skipped)
+	}
+
+	restoreSSH := t.TempDir()
+	if err := storage.RestoreBackup(res.Path, restoreSSH, t.TempDir(), id); err != nil {
+		t.Fatalf("RestoreBackup: %v", err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(restoreSSH, "id_ed25519")); string(got) != "good key" {
+		t.Errorf("restored key = %q", got)
+	}
+}
+
+func TestRestoreBackup_ErrorNamesTheCause(t *testing.T) {
+	id, other := newIdentity(t), newIdentity(t)
+	archive := filepath.Join(t.TempDir(), "b.tar.age")
+	writeBackupArchive(t, archive, id, []tarEntry{{name: "id_rsa", mode: 0600, data: []byte("x")}})
+
+	err := storage.RestoreBackup(archive, t.TempDir(), t.TempDir(), other)
+	if !errors.Is(err, storage.ErrRestoreFailed) {
+		t.Fatalf("err = %v, want ErrRestoreFailed", err)
+	}
+	if !errors.Is(err, crypto.ErrDecryptFailed) {
+		t.Errorf("err = %v, want the decrypt failure wrapped", err)
+	}
+	if !strings.Contains(err.Error(), "another master key") {
+		t.Errorf("err = %v, want it to say the archive belongs to another master key", err)
+	}
+
+	junk := filepath.Join(t.TempDir(), "junk.tar.age")
+	if err := os.WriteFile(junk, []byte("not an archive"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err = storage.RestoreBackup(junk, t.TempDir(), t.TempDir(), id)
+	if !errors.Is(err, storage.ErrRestoreFailed) || !strings.Contains(err.Error(), "damaged or not a keyward backup") {
+		t.Errorf("err = %v, want a damaged-archive error", err)
 	}
 }

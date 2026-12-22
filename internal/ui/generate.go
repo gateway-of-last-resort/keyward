@@ -1,357 +1,221 @@
 package ui
 
 import (
-	"fmt"
+	"errors"
 	"path/filepath"
 	"strconv"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/spinner"
-	"github.com/charmbracelet/bubbles/textinput"
+	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 
+	"github.com/gateway-of-last-resort/keyward/internal/app"
 	"github.com/gateway-of-last-resort/keyward/internal/keys"
+	"github.com/gateway-of-last-resort/keyward/internal/ui/kit"
 )
 
-// generateModel is the key generation form.
+// generateModel is the new-key form, a layer on the SSH Keys tab.
 type generateModel struct {
-	width, height int
-	sshDir        string
-
-	// algorithm toggle: 0 = ed25519, 1 = rsa
-	algoIdx int
-
-	inputs  [5]textinput.Model
-	focused int
-	// field indices within inputs
-	// 0: filename, 1: directory, 2: comment, 3: passphrase, 4: confirm passphrase
-
-	allowEmpty bool // explicit AllowEmptyPassphrase toggle
-	formErr    error
-
-	submitting bool // key generation in progress (async)
-	spinner    spinner.Model
+	sshDir string
+	form   kit.Form
+	named  bool // the user has typed a file name, so it no longer follows the algorithm
 }
 
-// generateResultMsg carries the outcome of an asynchronous key generation.
+// generateResultMsg carries the outcome of a key generation back to the form.
 type generateResultMsg struct {
 	key keys.Key
 	err error
 }
 
+// The form's fields. The ones app.GenerateKey can blame carry its names.
 const (
-	inFilename = 0
-	inDir      = 1
-	inComment  = 2
-	inPass     = 3
-	inPassConf = 4
-	inCount    = 5
+	genAlgo    = "algorithm"
+	genNoBits  = "no-bits"
+	genBits    = string(app.FieldBits)
+	genName    = string(app.FieldFilename)
+	genDir     = string(app.FieldDirectory)
+	genComment = "comment"
+	genPass    = "passphrase"
+	genConfirm = "confirm"
+	genEmpty   = "allow-empty"
+	genTarget  = "target"
+	genSubmit  = "generate"
 )
 
-var algorithms = [2]keys.Algorithm{keys.AlgorithmEd25519, keys.AlgorithmRSA}
+// genAlgorithms is in the order of the Algorithm field's choices.
+var genAlgorithms = []keys.Algorithm{keys.AlgorithmEd25519, keys.AlgorithmRSA}
+
+func genDefaultName(a keys.Algorithm) string { return "id_" + algoName(string(a)) }
 
 func newGenerateModel(sshDir string) generateModel {
-	mkInput := func(placeholder string, echo bool) textinput.Model {
-		ti := textinput.New()
-		ti.Placeholder = placeholder
-		ti.Prompt = "" // focus is shown by the row's accent bar, not a "> " prompt
-		if echo {
-			ti.EchoMode = textinput.EchoPassword
-			ti.EchoCharacter = '•'
-		}
-		return ti
-	}
-
-	var ins [inCount]textinput.Model
-	ins[inFilename] = mkInput("id_ed25519", false)
-	ins[inDir] = mkInput(sshDir, false)
-	ins[inDir].SetValue(sshDir)
-	ins[inComment] = mkInput("user@host (optional)", false)
-	ins[inPass] = mkInput("leave blank + toggle allow empty", true)
-	ins[inPassConf] = mkInput("confirm passphrase", true)
-
-	s := spinner.New()
-	s.Spinner = spinner.Dot
-	s.Style = lipgloss.NewStyle().Foreground(ColorMint)
-
-	return generateModel{
-		sshDir:  sshDir,
-		inputs:  ins,
-		focused: inFilename,
-		spinner: s,
-	}
+	form := kit.NewForm("New key",
+		kit.ChoiceField(genAlgo, "Algorithm", []string{"ed25519", "rsa"}, 0),
+		kit.InfoField(genNoBits, "Bit size", "-  (rsa only)"),
+		kit.TextField(genBits, "Bit size", "", "4096"),
+		kit.TextField(genName, "File name", "", genDefaultName(keys.AlgorithmEd25519)),
+		// Forward slashes: "~/" is what gets expanded, on Windows too.
+		kit.TextField(genDir, "Directory", "", filepath.ToSlash(kit.DisplayPath(sshDir))),
+		kit.TextField(genComment, "Comment", "optional", ""),
+		kit.PasswordField(genPass, "Passphrase", ""),
+		kit.PasswordField(genConfirm, "Confirm", ""),
+		kit.ToggleField(genEmpty, "Empty passphrase", "allow, the key is stored unencrypted", false),
+		kit.InfoField("gap", "", ""),
+		kit.InfoField(genTarget, "will create", ""),
+		kit.Button(genSubmit, "Generate key"),
+	)
+	m := generateModel{sshDir: sshDir, form: form.Show(genBits, false)}
+	return m.preview()
 }
 
-var (
-	formLabelStyle = lipgloss.NewStyle().Foreground(colLabel).Bold(true).Width(20)
-	formErrorStyle = lipgloss.NewStyle().Foreground(colRed).Bold(true)
+func (m generateModel) algorithm() keys.Algorithm { return genAlgorithms[m.form.Choice(genAlgo)] }
 
-	toggleOnStyle  = lipgloss.NewStyle().Foreground(colGreen).Bold(true)
-	toggleOffStyle = lipgloss.NewStyle().Foreground(colTextDim)
-
-	focusedHighlight = lipgloss.NewStyle().
-				Background(ColorSelBg).
-				Foreground(ColorMint).
-				Bold(true).
-				Padding(0, 1)
-)
-
-// fieldCount is the total number of focusable fields:
-// algorithm toggle + inCount text inputs + allowEmpty toggle.
-const fieldCount = 1 + inCount + 1
-
-func (m generateModel) update(msg tea.Msg) (generateModel, tea.Cmd) {
-	switch msg := msg.(type) {
-	case spinner.TickMsg:
-		if m.submitting {
-			var cmd tea.Cmd
-			m.spinner, cmd = m.spinner.Update(msg)
-			return m, cmd
-		}
-		return m, nil
-
-	case generateResultMsg:
-		m.submitting = false
-		if msg.err != nil {
-			m.formErr = msg.err
-			return m, nil
-		}
-		// Drop the passphrase from the inputs, then hand the new key to the
-		// root model.
-		m.inputs[inPass].SetValue("")
-		m.inputs[inPassConf].SetValue("")
-		key := msg.key
-		return m, func() tea.Msg { return keyGeneratedMsg{key: key} }
-
-	case tea.KeyMsg:
-		if m.submitting {
-			return m, nil
-		}
-		switch msg.String() {
-		case "esc":
-			return m, navigate(ScreenKeys)
-		case "down":
-			m = m.moveFocus(1)
-		case "up":
-			m = m.moveFocus(-1)
-		case "left", "right", " ":
-			m = m.toggleCurrent(msg.String())
-		case "enter":
-			if m.focused == fieldCount-1 {
-				return m.submit()
-			}
-			m = m.moveFocus(1)
-		}
+// dir is the absolute directory the key goes to.
+func (m generateModel) dir() (string, error) {
+	d := strings.TrimSpace(m.form.Value(genDir))
+	if d == "" {
+		d = m.sshDir
 	}
-
-	// delegate to focused text input
-	if m.focused >= 1 && m.focused <= inCount {
-		idx := m.focused - 1
-		var cmd tea.Cmd
-		m.inputs[idx], cmd = m.inputs[idx].Update(msg)
-		return m, cmd
-	}
-	return m, nil
+	return app.AbsPath(d)
 }
 
-func (m generateModel) moveFocus(delta int) generateModel {
-	// blur current text input if focused
-	if m.focused >= 1 && m.focused <= inCount {
-		m.inputs[m.focused-1].Blur()
+// preview shows the two files the form will write.
+func (m generateModel) preview() generateModel {
+	target := kit.Dash("")
+	name := strings.TrimSpace(m.form.Value(genName))
+	if dir, err := m.dir(); err == nil && name != "" {
+		path := kit.DisplayPath(filepath.Join(dir, name))
+		target = path + "\n" + path + ".pub"
 	}
-	m.focused = (m.focused + delta + fieldCount) % fieldCount
-	// focus new text input if applicable
-	if m.focused >= 1 && m.focused <= inCount {
-		m.inputs[m.focused-1].Focus()
-	}
-	m.formErr = nil
+	m.form = m.form.Set(genTarget, target)
 	return m
 }
 
-func (m generateModel) toggleCurrent(key string) generateModel {
-	switch m.focused {
-	case 0: // algorithm toggle
-		if key == "left" {
-			m.algoIdx = (m.algoIdx - 1 + len(algorithms)) % len(algorithms)
-		} else {
-			m.algoIdx = (m.algoIdx + 1) % len(algorithms)
-		}
-	case fieldCount - 1: // allowEmpty toggle
-		if key == " " || key == "left" || key == "right" {
-			m.allowEmpty = !m.allowEmpty
+// edited follows a change to the field with the focus.
+func (m generateModel) edited() generateModel {
+	switch m.form.Focused() {
+	case genName:
+		m.named = true
+	case genAlgo:
+		algo := m.algorithm()
+		rsa := algo == keys.AlgorithmRSA
+		m.form = m.form.Show(genNoBits, !rsa).Show(genBits, rsa)
+		if !m.named {
+			// Emptied first so the cursor lands at the end of the new name.
+			m.form = m.form.Set(genName, "").Set(genName, genDefaultName(algo))
 		}
 	}
-	return m
+	return m.preview()
 }
 
 func (m generateModel) submit() (generateModel, tea.Cmd) {
-	filename := strings.TrimSpace(m.inputs[inFilename].Value())
-	dir := strings.TrimSpace(m.inputs[inDir].Value())
-	comment := strings.TrimSpace(m.inputs[inComment].Value())
-	pass := m.inputs[inPass].Value()
-	conf := m.inputs[inPassConf].Value()
-
-	if filename == "" {
-		m.formErr = fmt.Errorf("filename is required")
+	m.form = m.form.ClearErrors()
+	fail := func(id, text string) (generateModel, tea.Cmd) {
+		m.form = m.form.SetError(id, text)
 		return m, nil
 	}
-	if dir == "" {
-		dir = m.sshDir
-	}
-	dir, err := absUserPath(dir)
-	if err != nil {
-		m.formErr = err
-		return m, nil
-	}
-	if pass != conf {
-		m.formErr = fmt.Errorf("passphrases do not match")
-		return m, nil
-	}
-	if pass == "" && !m.allowEmpty {
-		m.formErr = fmt.Errorf("passphrase is empty: enable 'Allow empty passphrase' to proceed")
-		return m, nil
-	}
-
-	algo := algorithms[m.algoIdx]
 	opts := keys.GenerateOptions{
-		Algorithm:            algo,
-		Filename:             filename,
-		Comment:              comment,
-		Passphrase:           []byte(pass),
-		AllowEmptyPassphrase: m.allowEmpty,
+		Algorithm:            m.algorithm(),
+		Filename:             strings.TrimSpace(m.form.Value(genName)),
+		Comment:              strings.TrimSpace(m.form.Value(genComment)),
+		AllowEmptyPassphrase: m.form.On(genEmpty),
 	}
-	if algo == keys.AlgorithmRSA {
-		// For RSA the comment field doubles as the bit-size input. If it parses
-		// as a number, treat it as the bit size — not as the key comment.
-		if bits, err := strconv.Atoi(comment); err == nil {
-			opts.BitSize = bits
-			opts.Comment = ""
+	if bits := strings.TrimSpace(m.form.Value(genBits)); opts.Algorithm == keys.AlgorithmRSA && bits != "" {
+		n, err := strconv.Atoi(bits)
+		switch {
+		case err != nil:
+			return fail(genBits, "bit size must be a number")
+		case n < 2048:
+			return fail(genBits, keys.ErrBitSizeTooSmall.Error())
+		case n > keys.MaxRSABits:
+			return fail(genBits, keys.ErrBitSizeTooLarge.Error())
 		}
+		opts.BitSize = n
 	}
-
-	// Run generation off the event loop so the TUI stays responsive (RSA in
-	// particular is slow); a spinner shows progress until generateResultMsg.
-	m.submitting = true
-	m.formErr = nil
-	for i := range m.inputs {
-		m.inputs[i].Blur()
+	if opts.Filename == "" {
+		return fail(genName, "enter a file name")
 	}
-	genCmd := func() tea.Msg {
-		k, err := keys.GenerateKeys(dir, opts)
+	dir, err := m.dir()
+	if err != nil {
+		return fail(genDir, err.Error())
+	}
+	pass := m.form.Value(genPass)
+	switch {
+	case pass != m.form.Value(genConfirm):
+		return fail(genConfirm, "passphrases do not match")
+	case pass == "" && !opts.AllowEmptyPassphrase:
+		return fail(genPass, "enter a passphrase, or allow an empty one below")
+	}
+	opts.Passphrase = []byte(pass)
+	return m, runBusy("generating key", func() tea.Msg {
+		k, err := app.GenerateKey(dir, opts)
 		return generateResultMsg{key: k, err: err}
-	}
-	return m, tea.Batch(m.spinner.Tick, genCmd)
+	})
 }
 
-var inputLabels = [inCount]string{
-	"Filename",
-	"Directory",
-	"Comment",
-	"Passphrase",
-	"Confirm passphrase",
+// finish closes the form after a key was made, or shows why none was.
+func (m generateModel) finish(res generateResultMsg) (generateModel, tea.Cmd) {
+	if res.err != nil {
+		field, ok := app.FieldOf(res.err)
+		if !ok {
+			return m, func() tea.Msg { return errMsg{res.err} }
+		}
+		m.form = m.form.SetError(string(field), m.errorText(res.err))
+		return m, nil
+	}
+	m.form = m.form.ClearSecrets()
+	return m, tea.Sequence(popLayer(), func() tea.Msg { return keyGeneratedMsg{key: res.key} })
 }
 
-func (m generateModel) view() string {
-	var sb strings.Builder
-
-	sb.WriteString(sectionHeaderStyle.Width(m.width).Render("Generate SSH Key") + "\n\n")
-
-	if m.submitting {
-		sb.WriteString(m.spinner.View() + "  " + dimStyle.Render("Generating key...") + "\n")
-		return sb.String()
+// errorText words a failure for the line under its field, the reason last
+// where it is cut.
+func (m generateModel) errorText(err error) string {
+	dir, dirErr := m.dir()
+	if dirErr != nil {
+		return err.Error()
 	}
-
-	// ── Algorithm toggle ──────────────────────────────
-	algoFocused := m.focused == 0
-	sb.WriteString(rowGutter(algoFocused))
-	sb.WriteString(formLabelStyle.Render("Algorithm"))
-	sb.WriteString("  ")
-	for i, a := range algorithms {
-		style := toggleOffStyle
-		if i == m.algoIdx {
-			style = toggleOnStyle
-		}
-		if i > 0 {
-			sb.WriteString(dimStyle.Render("  /  "))
-		}
-		if algoFocused && i == m.algoIdx {
-			sb.WriteString(focusedHighlight.Render(style.Render(string(a))))
-		} else {
-			sb.WriteString(style.Render(string(a)))
-		}
+	switch {
+	case errors.Is(err, keys.ErrKeyAlreadyExists):
+		path := filepath.Join(dir, strings.TrimSpace(m.form.Value(genName)))
+		return kit.FitLeft(kit.DisplayPath(path), 36) + " already exists"
+	case errors.Is(err, keys.ErrDirNotFound):
+		return "no such directory: " + kit.FitLeft(kit.DisplayPath(dir), 30)
 	}
-	if algoFocused {
-		sb.WriteString("  " + dimStyle.Render("← →"))
-	}
-	sb.WriteString("\n")
-
-	// ── Text inputs ───────────────────────────────────
-	// Skip the bit size input for ed25519
-	for i := 0; i < inCount; i++ {
-		// bit size only makes sense for RSA, reuse comment field label for clarity
-		lbl := inputLabels[i]
-		if i == inComment && algorithms[m.algoIdx] == keys.AlgorithmRSA {
-			lbl = "Bit size / comment"
-		}
-		sb.WriteString(rowGutter(m.focused == i+1))
-		sb.WriteString(formLabelStyle.Render(lbl))
-		sb.WriteString("  ")
-		inp := m.inputs[i].View()
-		sb.WriteString(inp + "\n")
-	}
-
-	// ── Allow empty passphrase toggle ─────────────────
-	emptyFocused := m.focused == fieldCount-1
-	sb.WriteString(rowGutter(emptyFocused))
-	sb.WriteString(formLabelStyle.Render("Allow empty pass"))
-	sb.WriteString("  ")
-	if m.allowEmpty {
-		s := toggleOnStyle.Render("[ yes ]")
-		if emptyFocused {
-			s = focusedHighlight.Render(s)
-		}
-		sb.WriteString(s)
-	} else {
-		s := toggleOffStyle.Render("[ no  ]")
-		if emptyFocused {
-			s = focusedHighlight.Render(s)
-		}
-		sb.WriteString(s)
-	}
-	sb.WriteString("  " + dimStyle.Render("space to toggle") + "\n")
-
-	// ── Passphrase risk warning ───────────────────────
-	if m.allowEmpty {
-		sb.WriteString("\n  " + formErrorStyle.Render("⚠  key will be stored unencrypted, suitable for CI/deploy keys only") + "\n")
-	}
-
-	// ── Output dir preview ───────────────────────────
-	dir := m.inputs[inDir].Value()
-	if dir == "" {
-		dir = m.sshDir
-	}
-	if abs, err := absUserPath(dir); err == nil {
-		dir = abs
-	}
-	filename := m.inputs[inFilename].Value()
-	if filename != "" {
-		priv := filepath.Join(dir, filename)
-		// Each path on its own indented line so a long path doesn't widen the
-		// frame, and the two paths line up under each other.
-		sb.WriteString("\n  " + dimStyle.Render("will create:") + "\n")
-		sb.WriteString("    " + dimStyle.Render(priv) + "\n")
-		sb.WriteString("    " + dimStyle.Render(priv+".pub") + "\n")
-	}
-
-	// ── Error ─────────────────────────────────────────
-	if m.formErr != nil {
-		sb.WriteString("\n  " + formErrorStyle.Render("✗  "+m.formErr.Error()) + "\n")
-	}
-
-	// ── Submit hint ───────────────────────────────────
-	// Two blank lines above so the hint stands clear of the path preview.
-	sb.WriteString("\n\n  " + dimStyle.Render("press enter on last field to generate"))
-
-	return sb.String()
+	return err.Error()
 }
+
+// ── screen ───────────────────────────────────────────────────────────────────
+
+func (m generateModel) setSize(w, h int) screen {
+	m.form = m.form.SetSize(w, h)
+	return m
+}
+
+func (m generateModel) handle(msg tea.Msg) (screen, tea.Cmd) {
+	if res, ok := msg.(generateResultMsg); ok {
+		return m.finish(res)
+	}
+	form, event, cmd := m.form.Update(msg)
+	m.form = form
+	switch event {
+	case kit.FormCancel:
+		m.form = m.form.ClearSecrets()
+		return m, popLayer()
+	case kit.FormSubmit:
+		return m.submit()
+	case kit.FormEdit:
+		m = m.edited()
+	}
+	return m, cmd
+}
+
+func (m generateModel) view() string { return m.form.View() }
+
+func (m generateModel) bindings() []key.Binding { return m.form.Keys() }
+
+func (m generateModel) capturing() bool { return true }
+
+func (m generateModel) inputLine(int) string { return "" }
+
+func (m generateModel) summary() string { return "" }
+
+func (m generateModel) refresh(*appData) screen { return m }

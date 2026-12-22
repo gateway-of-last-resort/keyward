@@ -1,13 +1,15 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 
-	"github.com/gateway-of-last-resort/keyward/internal/config"
+	"github.com/gateway-of-last-resort/keyward/internal/fsutil"
 	"github.com/gateway-of-last-resort/keyward/internal/storage"
 	"github.com/gateway-of-last-resort/keyward/pkg/crypto"
 )
@@ -33,15 +35,21 @@ func cmdBackup(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "backup: unexpected argument %q\n", arg)
 			return 2
 		}
+		// An unset variable in a script ("--out $DEST") must not quietly
+		// leave the backup only in the vault.
+		if (arg == "--out" || strings.HasPrefix(arg, "--out=")) && strings.TrimSpace(outPath) == "" {
+			fmt.Fprintln(stderr, "backup: --out needs a path")
+			return 2
+		}
 	}
 
-	env, err := LoadEnv()
+	sshDir, vaultDir, err := resolveDirs()
 	if err != nil {
 		fmt.Fprintf(stderr, "keyward: %v\n", err)
 		return 1
 	}
 
-	masterKeyPath := filepath.Join(env.VaultDir, "master.key")
+	masterKeyPath := filepath.Join(vaultDir, "master.key")
 	if !crypto.MasterKeyExists(masterKeyPath) {
 		fmt.Fprintln(stderr, "keyward: no vault found; run keyward once to set one up")
 		return 1
@@ -55,12 +63,15 @@ func cmdBackup(args []string, stdout, stderr io.Writer) int {
 	defer crypto.ZeroBytes(password)
 
 	identity, err := crypto.LoadMasterKey(masterKeyPath, string(password))
-	if err != nil {
-		fmt.Fprintf(stderr, "keyward: cannot unlock vault (wrong password?): %v\n", err)
+	if errors.Is(err, crypto.ErrWrongPassword) {
+		fmt.Fprintln(stderr, "keyward: cannot unlock vault: wrong master password")
+		return 1
+	} else if err != nil {
+		fmt.Fprintf(stderr, "keyward: cannot unlock vault: %v\n", err)
 		return 1
 	}
 
-	res, err := storage.CreateBackup(env.SSHDir, env.VaultDir, identity)
+	res, err := storage.CreateBackup(sshDir, vaultDir, identity)
 	if err != nil {
 		fmt.Fprintf(stderr, "keyward: %v\n", err)
 		return 1
@@ -69,15 +80,19 @@ func cmdBackup(args []string, stdout, stderr io.Writer) int {
 	finalPath := res.Path
 	if outPath != "" {
 		if err := copyToOut(res.Path, outPath); err != nil {
-			fmt.Fprintf(stderr, "keyward: backup created at %s but copy to %s failed: %v\n", res.Path, outPath, err)
+			fmt.Fprintf(stderr, "keyward: backup created at %s but copy to %s failed: %v\n",
+				displaySafe(res.Path), displaySafe(outPath), displaySafe(err.Error()))
 			return 1
 		}
 		finalPath = outPath
 	}
 
-	fmt.Fprintf(stdout, "backup written to %s\n", finalPath)
+	fmt.Fprintf(stdout, "backup written to %s\n", displaySafe(finalPath))
+	if finalPath != res.Path {
+		fmt.Fprintf(stdout, "a copy is kept in %s\n", displaySafe(res.Path))
+	}
 	if len(res.Skipped) > 0 {
-		fmt.Fprintf(stderr, "note: skipped unreadable files: %s\n", strings.Join(res.Skipped, ", "))
+		fmt.Fprintf(stderr, "note: skipped unreadable or oversized files: %s\n", displaySafe(strings.Join(res.Skipped, ", ")))
 	}
 	if res.PruneErr != nil {
 		fmt.Fprintf(stderr, "note: could not prune old backups: %v\n", res.PruneErr)
@@ -101,5 +116,12 @@ func copyToOut(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	return config.WriteAtomic(dst, data)
+	err = fsutil.WriteAtomic(dst, data, 0600)
+	// The path in the error is the temporary file next to dst, which the
+	// user never named.
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) {
+		return pathErr.Err
+	}
+	return err
 }

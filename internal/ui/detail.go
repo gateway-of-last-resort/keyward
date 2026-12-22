@@ -1,55 +1,34 @@
 package ui
 
 import (
-	"errors"
-	"fmt"
-	"os"
-	"path/filepath"
-	"slices"
-	"strings"
-
-	"github.com/atotto/clipboard"
-	"github.com/charmbracelet/bubbles/textarea"
-	"github.com/charmbracelet/bubbles/textinput"
+	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 
+	"github.com/gateway-of-last-resort/keyward/internal/app"
 	"github.com/gateway-of-last-resort/keyward/internal/audit"
 	"github.com/gateway-of-last-resort/keyward/internal/keys"
 	"github.com/gateway-of-last-resort/keyward/internal/storage"
+	"github.com/gateway-of-last-resort/keyward/internal/ui/kit"
 )
 
-var predefinedTags = []string{"work", "personal", "server", "deploy", "git", "backup"}
-
-// keyDetailModel renders the detail view for a single SSH key.
+// keyDetailModel is the layer that shows one SSH key in full. Its forms
+// (rotation, tags and note, the agent passphrase) are layers on top of it.
 type keyDetailModel struct {
 	width, height int
-	key           keys.Key
-	findings      []audit.AuditResult
-	meta          *storage.KeyMetadata
-	confirmDelete bool
+	scroll        int // first body row shown when the body is taller than the screen
 
-	// rotation form
-	confirmRotate bool
-	rotInputs     [3]textinput.Model // 0=comment, 1=passphrase, 2=confirm
-	rotateFocus   int
-	rotFormErr    string
-
-	// metadata edit mode
-	editing   bool
-	editFocus int // 0 = tags, 1 = note
-	tagCursor int
-	editTags  []string
-	noteInput textarea.Model
-
-	// ssh-agent
-	inAgent      bool // key is currently loaded in the agent
-	addingAgent  bool // passphrase prompt for "add to agent" is open
-	agentPass    textinput.Model
-	agentPassErr string
+	key      keys.Key
+	findings []audit.AuditResult
+	meta     *storage.KeyMetadata
+	hosts    string // the Hosts row, as hostsField words it
+	known    bool   // hosts names hosts, not a note
+	canAdd   bool   // the key can be loaded into the ssh-agent
+	agent    app.Agent
+	clip     app.ClipboardKind
 }
 
-func newKeyDetailModel(k keys.Key, results []audit.AuditResult, store *storage.Store, inAgent bool) keyDetailModel {
+// The agent state comes with refresh, so the last argument is not read.
+func newKeyDetailModel(k keys.Key, results []audit.AuditResult, store *storage.Store) keyDetailModel {
 	var findings []audit.AuditResult
 	for _, r := range results {
 		// Match on the key's identity (private path, or public path for a
@@ -62,692 +41,181 @@ func newKeyDetailModel(k keys.Key, results []audit.AuditResult, store *storage.S
 	var meta *storage.KeyMetadata
 	if store != nil && k.Fingerprint != "" {
 		if m, err := storage.Get(*store, k.Fingerprint); err == nil {
-			m2 := m
-			meta = &m2
+			meta = &m
 		}
 	}
-	ta := textarea.New()
-	ta.Placeholder = "add a note..."
-	ta.ShowLineNumbers = false
-	ta.SetHeight(4)
-	ta.MaxHeight = 8
-	ta.CharLimit = 0
-	ta.KeyMap.InsertNewline.SetEnabled(true)
-	// Focus is shown by the textarea's own left strip turning mint (dim when
-	// blurred), instead of a separate accent bar before the "Note" label.
-	ta.FocusedStyle.Prompt = lipgloss.NewStyle().Foreground(ColorMint)
-	ta.BlurredStyle.Prompt = lipgloss.NewStyle().Foreground(colorDim)
-	ta.Blur()
-	return keyDetailModel{key: k, findings: findings, meta: meta, noteInput: ta, inAgent: inAgent}
+	return keyDetailModel{width: minWidth - 2, key: k, findings: findings, meta: meta}
 }
 
-var (
-	detailLabelStyle = lipgloss.NewStyle().
-				Foreground(colLabel).
-				Bold(true).
-				Width(18)
+// Each *Blocked method says why an action is not offered, or "" when it is.
 
-	detailValueStyle = lipgloss.NewStyle().Foreground(colText)
+func (m keyDetailModel) copyBlocked() string { return whyNoCopy(m.key, m.clip) }
 
-	warnMsgStyle = lipgloss.NewStyle().Foreground(colYellow).Bold(true)
+func (m keyDetailModel) agentBlocked() string { return whyNoAgent(m.agent, m.key, m.canAdd) }
 
-	tagSelectedStyle = lipgloss.NewStyle().Foreground(ColorMint).Bold(true)
-	tagCursorStyle   = lipgloss.NewStyle().
-				Background(ColorSelBg).
-				Foreground(ColorFg).
-				Bold(true).
-				Padding(0, 1)
-	tagActiveCursorStyle = lipgloss.NewStyle().
-				Background(ColorSelBg).
-				Foreground(ColorMint).
-				Bold(true).
-				Padding(0, 1)
-	editSectionStyle = lipgloss.NewStyle().
-				Foreground(ColorLavender).
-				Bold(true)
-)
-
-// hints returns the context-sensitive key hints for the status bar so the
-// detail screen shows one hint line (in the bar) rather than a second copy
-// rendered under the form.
-func (m keyDetailModel) hints() string {
+func (m keyDetailModel) rotateBlocked() string {
 	switch {
-	case m.addingAgent:
-		return "enter  add  ·  esc  cancel"
-	case m.confirmRotate:
-		return "tab / shift+tab  navigate  ·  enter  next / confirm  ·  esc  cancel"
-	case m.editing:
-		return "↑/↓  switch fields  ·  space  toggle tag  ·  tab  indent  ·  ctrl+s  save  ·  esc  cancel"
-	case m.confirmDelete:
-		return "d  confirm delete  ·  esc  cancel"
-	default:
-		if !m.canRotate() {
-			return "c copy pubkey  ·  e edit  ·  A add to agent  ·  d delete  ·  esc back"
-		}
-		return "c copy pubkey  ·  e edit  ·  A add to agent  ·  r rotate  ·  d delete  ·  esc back"
+	case m.key.PrivateKeyPath == "":
+		return "there is no usable private key to rotate"
+	case !app.CanRotate(m.key):
+		return "only ed25519 and rsa keys can be rotated"
 	}
+	return ""
 }
 
-// confirmPrompt is the pending delete question, shown in the message area; the
-// keys that answer it are in the hints right below.
-func (m keyDetailModel) confirmPrompt() string {
-	if !m.confirmDelete {
-		return ""
+func (m keyDetailModel) editBlocked() string {
+	// Metadata is stored under the fingerprint.
+	if m.key.Fingerprint == "" {
+		return "a key without a fingerprint cannot have tags or a note"
 	}
-	// Name the unrecognised file: nothing else on this screen shows it, so the
-	// user would not know it is about to be removed.
-	what := "delete key files?"
-	if m.key.UnparsedPrivatePath != "" {
-		what = "delete key files, including the unrecognized " +
-			safeDisplay(filepath.Base(m.key.UnparsedPrivatePath)) + "?"
-	}
-	return what
-}
-
-// canRotate reports whether rotation can run for this key: RotateKey needs a
-// usable private file, and GenerateKeys only produces Ed25519 and RSA, so an
-// ECDSA, DSA or security-key pair would fail every time.
-func (m keyDetailModel) canRotate() bool {
-	return m.key.PrivateKeyPath != "" && keys.Algorithm(m.key.Algorithm).IsValid()
+	return ""
 }
 
 func (m keyDetailModel) update(msg tea.Msg) (keyDetailModel, tea.Cmd) {
-	switch msg := msg.(type) {
-	case tea.KeyMsg:
-		if m.editing {
-			return m.updateEdit(msg)
-		}
-		if m.confirmRotate {
-			return m.updateRotateForm(msg)
-		}
-		if m.addingAgent {
-			return m.updateAgentPrompt(msg)
-		}
-		switch msg.String() {
-		case "e":
-			if !m.confirmDelete && m.key.Fingerprint != "" {
-				m = m.enterEditMode()
-			}
-		case "c":
-			pubPath := m.key.PublicKeyPath
-			if pubPath == "" {
-				pubPath = m.key.PrivateKeyPath + ".pub"
-			}
-			if err := copyPubKey(pubPath); err != nil {
-				return m, func() tea.Msg { return errMsg{fmt.Errorf("cannot copy the public key: %w", err)} }
-			}
-			return m, showStatus(statusSuccess, "public key copied to clipboard")
-		case "A":
-			// A public-only or unrecognised key has a fingerprint (read off the .pub)
-			// but no usable private key, so the agent has nothing to load.
-			if m.confirmDelete || m.key.PrivateKeyPath == "" || m.key.Fingerprint == "" || m.inAgent {
-				break
-			}
-			if m.key.HasPassphrase {
-				return m.enterAgentPrompt(), nil
-			}
-			return m, addToAgentCmd(m.key, nil)
-		case "r":
-			if !m.canRotate() {
-				break
-			}
-			m.confirmDelete = false
-			m = m.enterRotateForm()
-		case "d":
-			if !m.confirmDelete {
-				m.confirmDelete = true
-			} else {
-				m.confirmDelete = false
-				return m, deleteKeyCmd(m.key)
-			}
-		case "esc":
-			if m.confirmDelete {
-				m.confirmDelete = false
-			} else {
-				return m, navigate(ScreenKeys)
-			}
-		}
+	km, ok := msg.(tea.KeyMsg)
+	if !ok {
+		return m, nil
 	}
-	return m, nil
+	refuse := func(why string) (keyDetailModel, tea.Cmd) { return m, showStatus(statusNotice, why) }
+	switch {
+	case kit.KeyBack.Is(km):
+		return m, popLayer()
+
+	case kit.KeyCopy.Is(km):
+		if why := m.copyBlocked(); why != "" {
+			return refuse(why)
+		}
+		k := m.key
+		return m, func() tea.Msg {
+			line, err := app.PublicKeyLine(k)
+			return copyMsg{text: line, what: "public key", err: err}
+		}
+
+	case kit.KeyEdit.Is(km):
+		if why := m.editBlocked(); why != "" {
+			return refuse(why)
+		}
+		return m, pushLayer(newMetaForm(m.key, m.meta))
+
+	case kit.KeyAgent.Is(km):
+		if why := m.agentBlocked(); why != "" {
+			return refuse(why)
+		}
+		return m, addKeyToAgent(m.key)
+
+	case kit.KeyAct.Is(km):
+		if why := m.rotateBlocked(); why != "" {
+			return refuse(why)
+		}
+		return m, pushLayer(newRotateForm(m.key, m.meta))
+
+	case kit.KeyDelete.Is(km):
+		return m, askDeleteKey(m.key)
+	}
+	return m.scrolled(km), nil
 }
 
-// ── add-to-agent passphrase prompt ──────────────────────────────────────────
+// scrolled moves the body for the movement keys.
+func (m keyDetailModel) scrolled(msg tea.KeyMsg) keyDetailModel {
+	page := max(m.height-2, 1)
+	switch {
+	case kit.KeyUp.Is(msg):
+		m.scroll--
+	case kit.KeyDown.Is(msg):
+		m.scroll++
+	case kit.KeyPageUp.Is(msg):
+		m.scroll -= page
+	case kit.KeyPageDown.Is(msg):
+		m.scroll += page
+	case kit.KeyTop.Is(msg):
+		m.scroll = 0
+	case kit.KeyBottom.Is(msg):
+		m.scroll = m.maxScroll()
+	}
+	return m.clampScroll()
+}
 
-func (m keyDetailModel) enterAgentPrompt() keyDetailModel {
-	pass := textinput.New()
-	pass.Placeholder = "key passphrase"
-	pass.Prompt = "" // focus is shown by the row's accent bar, not a "> " prompt
-	pass.EchoMode = textinput.EchoPassword
-	pass.EchoCharacter = '•'
-	pass.Width = 40
-	pass.Focus()
-	m.agentPass = pass
-	m.agentPassErr = ""
-	m.addingAgent = true
+func (m keyDetailModel) clampScroll() keyDetailModel {
+	m.scroll = max(min(m.scroll, m.maxScroll()), 0)
 	return m
-}
-
-func (m keyDetailModel) updateAgentPrompt(msg tea.KeyMsg) (keyDetailModel, tea.Cmd) {
-	switch msg.String() {
-	case "esc":
-		m.addingAgent = false
-		m.agentPassErr = ""
-		m.agentPass.SetValue("")
-		return m, nil
-	case "enter":
-		pass := m.agentPass.Value()
-		if pass == "" {
-			m.agentPassErr = "passphrase required"
-			return m, nil
-		}
-		m.addingAgent = false
-		// Drop the plaintext from the model now, as the rotation form does; the
-		// command owns its own copy and zeroes it.
-		m.agentPass.SetValue("")
-		return m, addToAgentCmd(m.key, []byte(pass))
-	}
-	var cmd tea.Cmd
-	m.agentPass, cmd = m.agentPass.Update(msg)
-	return m, cmd
-}
-
-// ── rotation form ─────────────────────────────────────────────────────────────
-
-func (m keyDetailModel) enterRotateForm() keyDetailModel {
-	comment := textinput.New()
-	comment.Placeholder = "key comment"
-	comment.Prompt = "" // focus is shown by the row's accent bar, not a "> " prompt
-	comment.SetValue(m.key.Comment)
-	comment.Focus()
-	comment.Width = 40
-
-	pass := textinput.New()
-	pass.Placeholder = "new passphrase (empty = none)"
-	pass.Prompt = ""
-	pass.EchoMode = textinput.EchoPassword
-	pass.EchoCharacter = '•'
-	pass.Width = 40
-
-	conf := textinput.New()
-	conf.Placeholder = "confirm passphrase"
-	conf.Prompt = ""
-	conf.EchoMode = textinput.EchoPassword
-	conf.EchoCharacter = '•'
-	conf.Width = 40
-
-	m.rotInputs = [3]textinput.Model{comment, pass, conf}
-	m.rotateFocus = 0
-	m.rotFormErr = ""
-	m.confirmRotate = true
-	return m
-}
-
-func (m keyDetailModel) updateRotateForm(msg tea.KeyMsg) (keyDetailModel, tea.Cmd) {
-	switch msg.String() {
-	case "esc":
-		m.confirmRotate = false
-		m.rotFormErr = ""
-		return m, nil
-	case "enter":
-		if m.rotateFocus == 2 {
-			return m.submitRotate()
-		}
-		m.rotInputs[m.rotateFocus].Blur()
-		m.rotateFocus++
-		m.rotInputs[m.rotateFocus].Focus()
-		return m, nil
-	case "tab":
-		m.rotInputs[m.rotateFocus].Blur()
-		m.rotateFocus = (m.rotateFocus + 1) % 3
-		m.rotInputs[m.rotateFocus].Focus()
-		return m, nil
-	case "shift+tab":
-		m.rotInputs[m.rotateFocus].Blur()
-		m.rotateFocus = (m.rotateFocus + 2) % 3
-		m.rotInputs[m.rotateFocus].Focus()
-		return m, nil
-	}
-	var cmd tea.Cmd
-	m.rotInputs[m.rotateFocus], cmd = m.rotInputs[m.rotateFocus].Update(msg)
-	return m, cmd
-}
-
-func (m keyDetailModel) submitRotate() (keyDetailModel, tea.Cmd) {
-	pass := m.rotInputs[1].Value()
-	conf := m.rotInputs[2].Value()
-	if pass != conf {
-		m.rotFormErr = "passphrases do not match"
-		m.rotInputs[1].SetValue("")
-		m.rotInputs[2].SetValue("")
-		m.rotInputs[m.rotateFocus].Blur()
-		m.rotateFocus = 1
-		m.rotInputs[1].Focus()
-		return m, nil
-	}
-	comment := m.rotInputs[0].Value()
-	var oldTags []string
-	var oldNote string
-	if m.meta != nil {
-		oldTags = m.meta.Tags
-		oldNote = m.meta.Note
-	}
-	m.confirmRotate = false
-	cmd := rotateKeyCmd(m.key, oldTags, oldNote, comment, pass)
-	// Clear the passphrase fields immediately so the plaintext isn't retained
-	// in the model whether the rotation later succeeds or fails.
-	m.rotInputs[1].SetValue("")
-	m.rotInputs[2].SetValue("")
-	return m, cmd
-}
-
-// ── metadata edit mode ────────────────────────────────────────────────────────
-
-func (m keyDetailModel) enterEditMode() keyDetailModel {
-	m.editing = true
-	m.editFocus = 0
-	m.tagCursor = 0
-	if m.meta != nil {
-		m.editTags = make([]string, len(m.meta.Tags))
-		copy(m.editTags, m.meta.Tags)
-	} else {
-		m.editTags = []string{}
-	}
-	note := ""
-	if m.meta != nil {
-		note = m.meta.Note
-	}
-	w := m.width - 22
-	if w < 20 {
-		w = 20
-	}
-	m.noteInput.SetWidth(w)
-	m.noteInput.SetValue(note)
-	m.noteInput.Blur()
-	return m
-}
-
-func (m keyDetailModel) updateEdit(msg tea.KeyMsg) (keyDetailModel, tea.Cmd) {
-	switch msg.String() {
-	case "esc":
-		m.editing = false
-		m.noteInput.Blur()
-		return m, nil
-	case "ctrl+s":
-		m.editing = false
-		m.noteInput.Blur()
-		return m, saveMetaCmd(m.key, m.editTags, strings.TrimSpace(m.noteInput.Value()))
-	}
-
-	if m.editFocus == 0 {
-		switch msg.String() {
-		case "left", "h":
-			if m.tagCursor > 0 {
-				m.tagCursor--
-			}
-		case "right", "l":
-			if m.tagCursor < len(predefinedTags)-1 {
-				m.tagCursor++
-			}
-		case " ":
-			tag := predefinedTags[m.tagCursor]
-			if slices.Contains(m.editTags, tag) {
-				m.editTags = slices.DeleteFunc(m.editTags, func(t string) bool { return t == tag })
-			} else {
-				m.editTags = append(m.editTags, tag)
-			}
-		case "down":
-			m.editFocus = 1
-			return m, m.noteInput.Focus()
-		}
-		return m, nil
-	}
-
-	// editFocus == 1: note textarea
-	if msg.String() == "up" && m.noteInput.Line() == 0 {
-		m.editFocus = 0
-		m.noteInput.Blur()
-		return m, nil
-	}
-
-	// tab key has empty Runes in bubbletea — insert a tab character explicitly
-	if msg.String() == "tab" {
-		synth := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'\t'}}
-		var cmd tea.Cmd
-		m.noteInput, cmd = m.noteInput.Update(synth)
-		return m, cmd
-	}
-
-	var cmd tea.Cmd
-	m.noteInput, cmd = m.noteInput.Update(msg)
-	return m, cmd
-}
-
-func saveMetaCmd(k keys.Key, tags []string, note string) tea.Cmd {
-	return func() tea.Msg {
-		return keyMetaUpdatedMsg{key: k, tags: tags, note: note}
-	}
 }
 
 // ── disk commands ─────────────────────────────────────────────────────────────
 
-func copyPubKey(path string) error {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	return clipboard.WriteAll(strings.TrimSpace(string(data)))
-}
-
-// rotateRSAMinBits is the RSA modulus size a rotation clamps up to. A key the
-// audit flags as too small (e.g. 1024-bit) carried its weak BitSize straight into
-// GenerateKeys, which then rejected it, so the very "rotate" fix the audit
-// suggested could not run.
-const rotateRSAMinBits = 4096
-
-// rotateBitSize picks the RSA size for a rotation: it clamps a weak size up to
-// rotateRSAMinBits so a flagged key rotates into a strong one, while preserving an
-// already-strong size. Non-RSA algorithms ignore bit size, so the value passes
-// through untouched.
-func rotateBitSize(algorithm string, oldBits int) int {
-	if keys.Algorithm(algorithm) == keys.AlgorithmRSA && oldBits < rotateRSAMinBits {
-		return rotateRSAMinBits
-	}
-	return oldBits
-}
-
 func rotateKeyCmd(k keys.Key, oldTags []string, oldNote, comment, passphrase string) tea.Cmd {
 	return func() tea.Msg {
-		opts := keys.GenerateOptions{
-			Algorithm:            keys.Algorithm(k.Algorithm),
-			Filename:             filepath.Base(k.PrivateKeyPath),
-			Overwrite:            true,
-			BitSize:              rotateBitSize(k.Algorithm, k.BitSize),
-			Comment:              comment,
-			Passphrase:           []byte(passphrase),
-			AllowEmptyPassphrase: passphrase == "",
-		}
-		newKey, _, err := keys.RotateKey(k, opts)
+		r, err := app.RotateKey(k, comment, passphrase)
 		if err != nil {
 			return errMsg{err}
 		}
 		return keyRotatedMsg{
 			oldPath:        k.PrivateKeyPath,
+			bakPath:        r.Backup,
 			oldFingerprint: k.Fingerprint,
 			oldTags:        oldTags,
 			oldNote:        oldNote,
-			newKey:         newKey,
+			newKey:         r.New,
 		}
 	}
 }
 
-func deleteKeyCmd(k keys.Key) tea.Cmd {
-	return func() tea.Msg {
-		// PrivateFilePath, so an unrecognised private file is removed too rather
-		// than left behind. Guard every path against being empty so a public-only
-		// key never turns "" + ".bak" into a stray removal in the working directory.
-		priv := k.PrivateFilePath()
-		if priv != "" {
-			// Abort before touching the .pub: it is what keeps the key visible to
-			// keys.Parse, so a private file we failed to remove must stay findable.
-			if err := os.Remove(priv); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return errMsg{err}
-			}
-			_ = os.Remove(priv + ".bak")
-		}
-		pubPath := k.PublicKeyPath
-		if pubPath == "" && priv != "" {
-			pubPath = priv + ".pub"
-		}
-		if pubPath != "" {
-			_ = os.Remove(pubPath)
-			_ = os.Remove(pubPath + ".bak")
-		}
-		return keyDeletedMsg{path: k.IdentityPath()}
-	}
+// ── screen ───────────────────────────────────────────────────────────────────
+
+func (m keyDetailModel) setSize(w, h int) screen {
+	m.width, m.height = w, h
+	return m.clampScroll()
 }
 
-// ── view ──────────────────────────────────────────────────────────────────────
+func (m keyDetailModel) handle(msg tea.Msg) (screen, tea.Cmd) { return m.update(msg) }
 
-func (m keyDetailModel) view() string {
-	k := m.key
-	var sb strings.Builder
-
-	title := sectionHeaderStyle.Width(m.width).Render(
-		"Key: " + fitLeft(safeDisplay(k.IdentityPath()), m.width-10),
-	)
-	sb.WriteString(title + "\n\n")
-
-	field := func(lbl, val string) {
-		fmt.Fprintf(&sb, " %s  %s\n",
-			detailLabelStyle.Render(lbl),
-			detailValueStyle.Render(val),
-		)
+// bindings puts scrolling last: the hint bar drops it first, and the footer
+// already says there is more.
+func (m keyDetailModel) bindings() []key.Binding {
+	if m.maxScroll() == 0 {
+		return m.actions()
 	}
-
-	field("Algorithm", k.Algorithm)
-	field("Bit size", fmt.Sprintf("%d", k.BitSize))
-	field("Comment", ifEmpty(safeDisplay(k.Comment), "—"))
-	field("Fingerprint", ifEmpty(k.Fingerprint, "—"))
-	// ModifiedAt is only read off a private file that parsed.
-	modified := "—"
-	if !k.ModifiedAt.IsZero() {
-		modified = k.ModifiedAt.Format("2006-01-02 15:04:05")
-	}
-	field("Modified", modified)
-	field("Has passphrase", boolLabel(k.HasPassphrase))
-	field("Public only", boolLabel(k.IsPublicOnly))
-	if !k.IsPublicOnly {
-		agentStatus := dimStyle.Render("not loaded")
-		if m.inAgent {
-			agentStatus = okStyle.Render("✓ loaded")
-		}
-		field("In ssh-agent", agentStatus)
-	}
-	switch {
-	case k.PrivateKeyPath != "":
-		field("Private path", safeDisplay(k.PrivateKeyPath))
-	case k.UnparsedPrivatePath != "":
-		field("Private path", safeDisplay(k.UnparsedPrivatePath)+"  "+warnMsgStyle.Render("(not recognized)"))
-	default:
-		field("Private path", "—")
-	}
-	if k.PublicKeyPath != "" {
-		field("Public path", safeDisplay(k.PublicKeyPath))
-	}
-
-	if m.confirmRotate {
-		sb.WriteString(m.viewRotateForm())
-		return sb.String()
-	}
-
-	if m.addingAgent {
-		sb.WriteString("\n" + sectionHeaderStyle.Width(m.width).Render("Add to ssh-agent") + "\n\n")
-		fmt.Fprintf(&sb, "%s%s  %s\n", rowGutter(true), detailLabelStyle.Render("Passphrase"), m.agentPass.View())
-		if m.agentPassErr != "" {
-			sb.WriteString("\n" + formErrorStyle.Render("  ✗  "+m.agentPassErr))
-		}
-		return sb.String()
-	}
-
-	if m.editing {
-		sb.WriteString("\n" + sectionHeaderStyle.Width(m.width).Render("Edit Metadata") + "\n\n")
-		sb.WriteString(m.viewEditTags())
-		sb.WriteString("\n\n")
-		sb.WriteString(m.viewEditNote())
-		return sb.String()
-	}
-
-	if m.meta != nil {
-		sb.WriteString("\n" + sectionHeaderStyle.Width(m.width).Render("Metadata") + "\n")
-		if !m.meta.LastRotatedAt.IsZero() {
-			field("Last rotated", m.meta.LastRotatedAt.Format("2006-01-02 15:04:05"))
-		}
-		if len(m.meta.Tags) > 0 {
-			field("Tags", strings.Join(m.meta.Tags, ", "))
-		} else {
-			field("Tags", dimStyle.Render("none"))
-		}
-		if m.meta.Note != "" {
-			const labelWidth = 1 + 18 + 2 // gutter + detailLabelStyle.Width + separator
-			const rightMargin = 30
-			wrapWidth := m.width - labelWidth - rightMargin
-			lines := wrapText(m.meta.Note, wrapWidth)
-			field("Note", lines[0])
-			for _, l := range lines[1:] {
-				fmt.Fprintf(&sb, "%s%s\n", strings.Repeat(" ", labelWidth), detailValueStyle.Render(l))
-			}
-		} else {
-			field("Note", dimStyle.Render("none"))
-		}
-		if len(m.meta.LinkedHosts) > 0 {
-			field("Linked hosts", strings.Join(m.meta.LinkedHosts, ", "))
-		}
-	}
-
-	if len(m.findings) > 0 {
-		sb.WriteString("\n" + sectionHeaderStyle.Width(m.width).Render("Findings") + "\n")
-		for _, f := range m.findings {
-			s := severityStyle[f.Severity]
-			fmt.Fprintf(&sb, "  %s  %s\n", s.Render(fmt.Sprintf("%-8s", string(f.Severity))), f.Message)
-			if f.Fix != "" {
-				fmt.Fprintf(&sb, "            %s\n", dimStyle.Render("fix: "+safeDisplay(f.Fix)))
-			}
-		}
-	}
-
-	return sb.String()
+	return append(m.actions(), kit.KeyMove.Bind("scroll"))
 }
 
-func (m keyDetailModel) viewRotateForm() string {
-	var sb strings.Builder
-	sb.WriteString("\n" + sectionHeaderStyle.Width(m.width).Render("Rotate Key") + "\n\n")
-
-	inputWidth := m.width - 26
-	if inputWidth < 20 {
-		inputWidth = 20
-	}
-
-	labels := [3]string{"Comment", "Passphrase", "Confirm pass"}
-	for i := range m.rotInputs {
-		m.rotInputs[i].Width = inputWidth
-		focused := m.rotateFocus == i
-		fmt.Fprintf(&sb, "%s%s  %s\n",
-			rowGutter(focused),
-			detailLabelStyle.Render(labels[i]),
-			m.rotInputs[i].View(),
-		)
-	}
-
-	if m.rotFormErr != "" {
-		sb.WriteString("\n" + formErrorStyle.Render("  ✗  "+m.rotFormErr))
-	}
-	return sb.String()
-}
-
-func (m keyDetailModel) viewEditTags() string {
-	gutter := rowGutter(m.editFocus == 0)
-	lbl := editSectionStyle.Render("Tags")
-
-	var tags strings.Builder
-	for i, tag := range predefinedTags {
-		selected := slices.Contains(m.editTags, tag)
-		cursor := i == m.tagCursor && m.editFocus == 0
-
-		text := tag
-		if selected {
-			text = "[" + tag + "]"
-		}
-		var rendered string
-		switch {
-		case cursor && selected:
-			rendered = tagActiveCursorStyle.Render(text)
-		case cursor:
-			rendered = tagCursorStyle.Render(text)
-		case selected:
-			rendered = tagSelectedStyle.Render(text) + "  "
-		default:
-			rendered = dimStyle.Render(text) + "  "
-		}
-		tags.WriteString(rendered)
-		if cursor {
-			tags.WriteString("  ")
+func (m keyDetailModel) actions() []key.Binding {
+	var out []key.Binding
+	offer := func(blocked string, b key.Binding) {
+		if blocked == "" {
+			out = append(out, b)
 		}
 	}
-
-	return gutter + lbl + "  " + tags.String()
+	offer(m.copyBlocked(), kit.KeyCopy.Bind("copy pubkey"))
+	offer(m.editBlocked(), kit.KeyEdit.Bind("edit"))
+	offer(m.agentBlocked(), kit.KeyAgent.Bind("add to agent"))
+	offer(m.rotateBlocked(), kit.KeyAct.Bind("rotate"))
+	return append(out, kit.KeyDelete.Bind("delete"), kit.KeyBack.Bind("back"))
 }
 
-func (m keyDetailModel) viewEditNote() string {
-	// Focus is shown by the textarea's left strip turning mint, so the label
-	// keeps a plain 2-col indent (no accent bar) and aligns with Tags.
-	lbl := editSectionStyle.Render("Note ")
-	return "  " + lbl + "\n" + m.noteInput.View()
+func (m keyDetailModel) helpBindings() []key.Binding {
+	return append(m.actions(),
+		kit.KeyMove.Bind("scroll"), kit.KeyPage.Bind("page"), kit.KeyEnds.Bind("top / bottom"))
 }
 
-// wrapText wraps s to lines of at most width runes.
-// It breaks at spaces when possible; long words are split mid-rune.
-func wrapText(s string, width int) []string {
-	if width <= 0 {
-		return []string{s}
-	}
-	var lines []string
-	for _, para := range strings.Split(s, "\n") {
-		words := strings.Fields(para)
-		if len(words) == 0 {
-			lines = append(lines, "")
+func (m keyDetailModel) capturing() bool { return false }
+
+func (m keyDetailModel) inputLine(int) string { return "" }
+
+func (m keyDetailModel) summary() string { return "" }
+
+// refresh shows the key as d has it now: its findings, metadata, hosts and
+// agent state. A key no longer in d keeps what it showed.
+func (m keyDetailModel) refresh(d *appData) screen {
+	m.agent, m.clip = d.agent, d.clip
+	path := m.key.IdentityPath()
+	for _, k := range d.keys {
+		if k.IdentityPath() != path {
 			continue
 		}
-		line := []rune{}
-		for _, word := range words {
-			wr := []rune(word)
-			// word itself exceeds width — split it
-			for len(wr) > 0 {
-				space := width - len(line)
-				if len(line) > 0 {
-					space-- // account for the space before word
-				}
-				if space <= 0 {
-					lines = append(lines, string(line))
-					line = []rune{}
-					space = width
-				}
-				if len(line) == 0 {
-					if len(wr) <= width {
-						line = append(line, wr...)
-						wr = nil
-					} else {
-						lines = append(lines, string(wr[:width]))
-						wr = wr[width:]
-					}
-				} else {
-					if len(wr) <= space {
-						line = append(line, ' ')
-						line = append(line, wr...)
-						wr = nil
-					} else {
-						lines = append(lines, string(line))
-						line = []rune{}
-					}
-				}
-			}
-		}
-		if len(line) > 0 {
-			lines = append(lines, string(line))
-		}
+		fresh := newKeyDetailModel(k, d.report.Results, d.store)
+		m.key, m.findings, m.meta = k, fresh.findings, fresh.meta
+		m.hosts, m.known = hostsField(d, k)
+		break
 	}
-	return lines
-}
-
-func ifEmpty(s, fallback string) string {
-	if s == "" {
-		return fallback
-	}
-	return s
-}
-
-func boolLabel(b bool) string {
-	if b {
-		return "yes"
-	}
-	return "no"
+	m.canAdd = canAddToAgent(d, m.key)
+	return m.clampScroll()
 }

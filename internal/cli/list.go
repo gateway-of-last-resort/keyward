@@ -4,9 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strconv"
+	"strings"
+	"unicode/utf8"
 )
 
-// keyInfo is the compact, stable JSON/text shape for `keyward list` — a curated
+// keyInfo is the compact, stable JSON/text shape for `keyward list`: a curated
 // projection of keys.Key that avoids leaking internal fields.
 type keyInfo struct {
 	Path          string `json:"path"`
@@ -16,7 +19,9 @@ type keyInfo struct {
 	Comment       string `json:"comment,omitempty"`
 	HasPassphrase bool   `json:"has_passphrase"`
 	PublicOnly    bool   `json:"public_only"`
-	unparsed      bool   // text output only; not part of the JSON contract
+	// Unparsed marks a private file that is not a readable key: its
+	// fingerprint, algorithm and passphrase fields are unknown, not empty.
+	Unparsed bool `json:"unparsed,omitempty"`
 }
 
 // cmdList prints the discovered SSH keys as a text table or JSON.
@@ -48,7 +53,7 @@ func cmdList(args []string, stdout, stderr io.Writer) int {
 			Comment:       k.Comment,
 			HasPassphrase: k.HasPassphrase,
 			PublicOnly:    k.IsPublicOnly,
-			unparsed:      k.UnparsedPrivatePath != "",
+			Unparsed:      k.UnparsedPrivatePath != "",
 		})
 	}
 
@@ -71,6 +76,11 @@ func writeKeysText(w io.Writer, infos []keyInfo) {
 		fmt.Fprintln(w, "No SSH keys found.")
 		return
 	}
+	pathW, algoW := 0, 0
+	for _, k := range infos {
+		pathW = max(pathW, utf8.RuneCountInString(displaySafe(k.Path)))
+		algoW = max(algoW, utf8.RuneCountInString(k.Algorithm))
+	}
 	for _, k := range infos {
 		lock := "no-pass"
 		if k.HasPassphrase {
@@ -79,10 +89,15 @@ func writeKeysText(w io.Writer, infos []keyInfo) {
 		if k.PublicOnly {
 			lock = "public-only"
 		}
-		if k.unparsed {
+		if k.Unparsed {
 			lock = "unparsed"
 		}
-		fmt.Fprintf(w, "%-40s %-12s %5d  %-11s %s\n",
-			displaySafe(k.Path), k.Algorithm, k.BitSize, lock, displaySafe(k.Comment))
+		bits := "-"
+		if k.BitSize > 0 {
+			bits = strconv.Itoa(k.BitSize)
+		}
+		line := fmt.Sprintf("%-*s  %-*s %5s  %-11s %s",
+			pathW, displaySafe(k.Path), algoW, k.Algorithm, bits, lock, displaySafe(k.Comment))
+		fmt.Fprintln(w, strings.TrimRight(line, " "))
 	}
 }

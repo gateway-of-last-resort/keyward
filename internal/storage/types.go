@@ -2,6 +2,7 @@ package storage
 
 import (
 	"errors"
+	"path/filepath"
 	"time"
 )
 
@@ -11,7 +12,8 @@ type KeyMetadata struct {
 	Tags          []string
 	Note          string
 	LastRotatedAt time.Time
-	LinkedHosts   []string
+	// LinkedHosts is part of the on-disk format but keyward never fills it.
+	LinkedHosts []string
 }
 
 // Store is the in-memory representation of the encrypted metadata store.
@@ -29,6 +31,16 @@ type Store struct {
 // Bump it only alongside a documented, backward-compatible migration (see the
 // on-disk formats section of SECURITY.md).
 const CurrentSchemaVersion = 1
+
+// ConfigHistoryDir is where history copies of the SSH config are kept inside
+// the vault directory. It is "" when vaultDir is, rather than a path relative
+// to wherever the program runs.
+func ConfigHistoryDir(vaultDir string) string {
+	if vaultDir == "" {
+		return ""
+	}
+	return filepath.Join(vaultDir, backupDir, "config")
+}
 
 const (
 	defaultDir   = ".keyward"

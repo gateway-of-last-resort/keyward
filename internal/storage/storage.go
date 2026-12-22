@@ -6,12 +6,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 	"sync"
 	"time"
 
 	"filippo.io/age"
+	"github.com/gateway-of-last-resort/keyward/internal/fsutil"
 	"github.com/gateway-of-last-resort/keyward/pkg/crypto"
 )
 
@@ -25,7 +24,7 @@ func Init(dir string) error {
 	dirs := []string{
 		dir,
 		filepath.Join(dir, backupDir),
-		filepath.Join(dir, backupDir, "config"),
+		ConfigHistoryDir(dir),
 	}
 	for _, d := range dirs {
 		if err := os.MkdirAll(d, 0700); err != nil {
@@ -33,7 +32,7 @@ func Init(dir string) error {
 		}
 		// MkdirAll leaves an already-existing directory's mode untouched, so a
 		// vault created earlier under a lax umask (or by hand) could stay
-		// group/world-readable. Force 0700 — this is the one place vault dir
+		// group/world-readable. Force 0700: this is the one place vault dir
 		// permissions are set.
 		if err := os.Chmod(d, 0700); err != nil {
 			return err
@@ -65,7 +64,7 @@ func Load(dir string, identity age.Identity) (Store, error) {
 		if rnErr := os.Rename(bakPath, metaPath); rnErr != nil {
 			return Store{}, fmt.Errorf("metadata recovery failed: %w", rnErr)
 		}
-		_ = syncDir(dir)
+		_ = fsutil.SyncDir(dir)
 		return bs, nil
 	}
 
@@ -75,6 +74,27 @@ func Load(dir string, identity age.Identity) (Store, error) {
 		return Store{Keys: make(map[string]KeyMetadata)}, nil
 	}
 	return Store{}, err
+}
+
+// LoadOrSetAside is Load for opening the vault. When metadata.age and its .bak
+// both fail to decrypt or parse, the damaged file is renamed to
+// metadata.age.damaged-<time> and an empty store is returned with that path,
+// so the vault opens and the file is still there to recover from.
+func LoadOrSetAside(dir string, identity age.Identity) (s Store, setAside string, err error) {
+	s, err = Load(dir, identity)
+	damaged := errors.Is(err, ErrCorrupted) || errors.Is(err, crypto.ErrDecryptFailed)
+	if err == nil || !damaged {
+		return s, "", err
+	}
+	metaMu.Lock()
+	defer metaMu.Unlock()
+	metaPath := filepath.Join(dir, metadataFile)
+	setAside = metaPath + ".damaged-" + time.Now().Format("2006-01-02_15-04-05")
+	if rnErr := os.Rename(metaPath, setAside); rnErr != nil {
+		return Store{}, "", fmt.Errorf("%w (and it could not be set aside: %w)", err, rnErr)
+	}
+	_ = fsutil.SyncDir(dir)
+	return Store{Keys: make(map[string]KeyMetadata)}, setAside, nil
 }
 
 // readStore reads, decrypts, and unmarshals a single metadata file.
@@ -137,7 +157,7 @@ func Save(s *Store, dir string, identity age.Identity) error {
 		return fmt.Errorf("%w: %w", ErrWriteFailed, err)
 	}
 
-	if err := atomicWriteFile(metaPath, ciphertext, 0600); err != nil {
+	if err := fsutil.WriteAtomic(metaPath, ciphertext, 0600); err != nil {
 		// Restore the previous file on any write failure (no-op if none existed).
 		if rbErr := os.Rename(bakPath, metaPath); rbErr != nil && !errors.Is(rbErr, os.ErrNotExist) {
 			return errors.Join(ErrWriteFailed, err, rbErr)
@@ -145,7 +165,7 @@ func Save(s *Store, dir string, identity age.Identity) error {
 		return fmt.Errorf("%w: %w", ErrWriteFailed, err)
 	}
 
-	// The new file is durably on disk (atomicWriteFile fsynced it and the
+	// The new file is durably on disk (WriteAtomic fsynced it and the
 	// directory), so it is now safe to drop the backup and commit SavedAt.
 	_ = os.Remove(bakPath)
 	s.SavedAt = saved.SavedAt
@@ -208,6 +228,13 @@ func Update(s *Store, fingerprint string, fn func(*KeyMetadata)) error {
 	}
 
 	fn(&meta)
+	// Save writes nil as null; the format has always had empty lists.
+	if meta.Tags == nil {
+		meta.Tags = []string{}
+	}
+	if meta.LinkedHosts == nil {
+		meta.LinkedHosts = []string{}
+	}
 	s.Keys[fingerprint] = meta
 	return nil
 }
@@ -225,19 +252,4 @@ func Delete(s *Store, fingerprint string) error {
 	delete(s.Keys, fingerprint)
 
 	return nil
-}
-
-// List returns all metadata entries sorted by fingerprint.
-func List(s Store) []KeyMetadata {
-	result := make([]KeyMetadata, 0, len(s.Keys))
-
-	for _, key := range s.Keys {
-		result = append(result, key)
-	}
-
-	slices.SortFunc(result, func(a, b KeyMetadata) int {
-		return strings.Compare(a.Fingerprint, b.Fingerprint)
-	})
-
-	return result
 }

@@ -401,7 +401,7 @@ func TestParse_Comment(t *testing.T) {
 }
 
 // TestParse_ModifiedAt verifies that ModifiedAt reflects mtime, not birthtime.
-// The field must never be named CreatedAt — this test enforces the contract.
+// The field must never be named CreatedAt. This test enforces the contract.
 func TestParse_ModifiedAt_IsMtime(t *testing.T) {
 	dir := t.TempDir()
 	writeEd25519Pair(t, dir, "id_ed25519", "", nil)
@@ -485,5 +485,86 @@ func TestParse_Paths(t *testing.T) {
 	}
 	if k.PublicKeyPath != wantPub {
 		t.Errorf("PublicKeyPath = %q, want %q", k.PublicKeyPath, wantPub)
+	}
+}
+
+// Working files of an interrupted write, rotation or restore can hold key
+// material, but they are not keys the user has and must not be listed.
+func TestParse_SkipsLeftoverWorkingFiles(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := keys.GenerateKeys(dir, generateOpts(dir, "id_real")); err != nil {
+		t.Fatal(err)
+	}
+	real, err := os.ReadFile(filepath.Join(dir, "id_real"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	realPub, err := os.ReadFile(filepath.Join(dir, "id_real.pub"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string][]byte{
+		"id_real.rotate-tmp":     real,
+		"id_real.rotate-tmp.pub": realPub,
+		"id_real.pre-restore":    real,
+		".tmp-123456":            real,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got, err := keys.Parse(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || filepath.Base(got[0].PrivateKeyPath) != "id_real" {
+		t.Fatalf("Parse listed %d keys, want only id_real: %+v", len(got), got)
+	}
+}
+
+// TestParse_UnreadablePrivateWithoutPub lists a private file that has no .pub
+// and cannot be read as a key only when it looks like one: named id_* or
+// opening with a PEM private key header. Anything else in the SSH dir stays out.
+func TestParse_UnreadablePrivateWithoutPub(t *testing.T) {
+	tests := []struct {
+		name   string
+		file   string
+		data   string
+		listed bool
+	}{
+		{"id_ name, junk", "id_broken", "not a key\n", true},
+		{"id_ name, empty", "id_empty", "", true},
+		{"pem header, damaged", "deploy", "-----BEGIN OPENSSH PRIVATE KEY-----\ngarbage\n", true},
+		{"pem header, other name", "work_key", "-----BEGIN RSA PRIVATE KEY-----\n", true},
+		{"public pem is not a private key", "cert", "-----BEGIN CERTIFICATE-----\n", false},
+		{"pgp key block", "secret.asc", "-----BEGIN PGP PRIVATE KEY BLOCK-----\n", false},
+		{"config", "config", "Host x\n", false},
+		{"notes", "notes.txt", "-----BEGIN OPENSSH PRIVATE KEY----- copied below\n", true},
+		{"environment", "environment", "PATH=/bin\n", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFile(t, filepath.Join(dir, tt.file), []byte(tt.data), 0600)
+
+			got, err := keys.Parse(dir)
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			if !tt.listed {
+				if len(got) != 0 {
+					t.Fatalf("Parse listed %+v, want nothing", got)
+				}
+				return
+			}
+			if len(got) != 1 {
+				t.Fatalf("Parse found %d keys, want 1", len(got))
+			}
+			k := got[0]
+			if k.UnparsedPrivatePath != filepath.Join(dir, tt.file) || k.PrivateKeyPath != "" || k.PublicKeyPath != "" {
+				t.Errorf("got %+v, want only UnparsedPrivatePath set", k)
+			}
+		})
 	}
 }

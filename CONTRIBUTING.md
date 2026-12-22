@@ -27,9 +27,10 @@ must be green before a PR is merged:
 ```bash
 go build ./...
 go vet ./...
-go test ./...
+go test -race ./...
 gofmt -l .            # must print nothing
 golangci-lint run     # if you have it installed
+govulncheck ./...     # if you have it installed
 ```
 
 To run a single test while iterating:
@@ -44,8 +45,9 @@ Match the surrounding code. The conventions used throughout the repo:
 
 - **Zero secrets after use.** Sensitive `[]byte` (key material, passwords) is
   wiped with `crypto.ZeroBytes`, typically via `defer`.
-- **Atomic file writes.** Write to `os.CreateTemp`, `fsync`, `os.Chmod(0600)`,
-  then `os.Rename` into place. Destructive operations (password change, restore)
+- **Atomic file writes.** Use `fsutil.WriteAtomic` (temp file, `fsync`, chmod,
+  rename, directory `fsync`); `pkg/crypto` keeps its own copy because it does
+  not import `internal/`. Destructive operations (password change, restore)
   create a `.bak` first and roll it back on failure.
 - **Wrap sentinel errors** with `fmt.Errorf("%w: %w", ErrX, err)` so callers can
   use `errors.Is`.

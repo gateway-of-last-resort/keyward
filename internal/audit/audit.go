@@ -52,6 +52,8 @@ func Run(allKeys []keys.Key, cfg *config.Config, sshDir string) AuditReport {
 		checkBitSize,
 		checkPermissions,
 		checkAge,
+		checkPublicHalf,
+		checkCertificate,
 	}
 
 	configChecks := []ConfigCheck{
@@ -67,6 +69,7 @@ func Run(allKeys []keys.Key, cfg *config.Config, sshDir string) AuditReport {
 		newCheckConfigPermissions(sshDir),
 		checkPlatformPermissionModel,
 		checkSSHAgent,
+		newCheckLeftoverFiles(sshDir),
 	}
 
 	allResults := []AuditResult{}
@@ -76,6 +79,8 @@ func Run(allKeys []keys.Key, cfg *config.Config, sshDir string) AuditReport {
 			allResults = append(allResults, check(key)...)
 		}
 	}
+
+	allResults = append(allResults, checkDuplicateKeys(allKeys)...)
 
 	if cfg != nil {
 		for _, check := range configChecks {

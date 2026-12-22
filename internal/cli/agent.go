@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	kagent "github.com/gateway-of-last-resort/keyward/internal/agent"
 	"github.com/gateway-of-last-resort/keyward/internal/keys"
@@ -73,13 +74,13 @@ func cmdAgentAdd(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	env, err := LoadEnv()
+	sshDir, _, err := resolveDirs()
 	if err != nil {
 		fmt.Fprintf(stderr, "keyward: %v\n", err)
 		return 1
 	}
 
-	path := resolveKeyArg(env.SSHDir, keyArg)
+	path := resolveKeyArg(sshDir, keyArg)
 	pemBytes, err := os.ReadFile(path)
 	if err != nil {
 		fmt.Fprintf(stderr, "keyward: cannot read key: %v\n", err)
@@ -98,6 +99,7 @@ func cmdAgentAdd(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		passphrase = []byte(val)
+		defer crypto.ZeroBytes(passphrase)
 	}
 	err = kagent.Add(pemBytes, passphrase, comment)
 
@@ -139,12 +141,25 @@ func cmdAgentList(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	for _, k := range env.Keys {
+	writeAgentList(stdout, env.Keys, loaded)
+	return 0
+}
+
+// writeAgentList prints one line per key, marked when the agent holds it.
+func writeAgentList(w io.Writer, ks []keys.Key, loaded map[string]bool) {
+	pathW := 0
+	for _, k := range ks {
+		pathW = max(pathW, utf8.RuneCountInString(displaySafe(k.IdentityPath())))
+	}
+	for _, k := range ks {
 		mark := "  "
-		if loaded[k.Fingerprint] {
+		if k.Fingerprint != "" && loaded[k.Fingerprint] {
 			mark = "✓ "
 		}
-		fmt.Fprintf(stdout, "%s%-40s %s\n", mark, displaySafe(k.IdentityPath()), k.Fingerprint)
+		fp := k.Fingerprint
+		if fp == "" {
+			fp = "-"
+		}
+		fmt.Fprintf(w, "%s%-*s  %s\n", mark, pathW, displaySafe(k.IdentityPath()), fp)
 	}
-	return 0
 }

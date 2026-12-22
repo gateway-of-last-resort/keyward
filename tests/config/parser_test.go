@@ -182,7 +182,7 @@ Host work
 // blockOf returns the index of the block whose tokens contain the raw line, or
 // -1. Comment attribution is about which block owns a line, so the tests below
 // assert on ownership rather than on the serialised bytes (which are identical
-// either way — every grouping writes the same tokens in the same order).
+// either way: every grouping writes the same tokens in the same order).
 func blockOf(c config.Config, rawLine string) int {
 	for i := range c.Blocks {
 		for _, tk := range c.Blocks[i].Tokens {
@@ -195,8 +195,8 @@ func blockOf(c config.Config, rawLine string) int {
 }
 
 // TestParseBytes_CommentAttribution pins which block owns a comment sitting
-// between two blocks. A run of comments directly above a Host — no blank line
-// in between — describes that Host and opens its block. Anything cut off from
+// between two blocks. A run of comments directly above a Host, with no blank line
+// in between, describes that Host and opens its block. Anything cut off from
 // the Host by a blank line trails the block above instead. Before this, every
 // pending comment was flushed into the following block, so a commented-out
 // param at the end of one Host surfaced under the next one.
@@ -278,12 +278,12 @@ func TestSerialize_EditedLineKeepsFileEOL(t *testing.T) {
 				t.Fatalf("untouched config changed:\ngot:  %q\nwant: %q", got, raw)
 			}
 
-			blk := config.FindBlock(&c, "insecure")
+			blk := findBlock(&c, "insecure")
 			if blk == nil {
 				t.Fatal("block not found")
 			}
-			if !config.SetParam(blk, "StrictHostKeyChecking", []string{"yes"}) {
-				t.Fatal("SetParam failed")
+			if !setParam(blk, "StrictHostKeyChecking", "yes") {
+				t.Fatal("StrictHostKeyChecking not found")
 			}
 
 			out := config.Serialize(&c)
@@ -300,6 +300,31 @@ func TestSerialize_EditedLineKeepsFileEOL(t *testing.T) {
 	}
 }
 
+// Removing or moving the last block leaves the blank line before it last. In a
+// CRLF file that line used to end the file with a lone '\r'.
+func TestSerialize_CRLFBlankLineLeftLast(t *testing.T) {
+	const raw = "Host a\r\n    User a\r\n\r\nHost b\r\n    User b\r\n"
+	tests := []struct {
+		name string
+		edit func(c *config.Config)
+		want string
+	}{
+		{"last block removed", func(c *config.Config) { c.Blocks = c.Blocks[:1] }, "Host a\r\n    User a\r\n"},
+		{"blocks swapped", func(c *config.Config) { c.Blocks[0], c.Blocks[1] = c.Blocks[1], c.Blocks[0] },
+			"Host b\r\n    User b\r\n\r\nHost a\r\n    User a\r\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := cfgBytes(t, raw)
+			tt.edit(&c)
+			c.Modified = true
+			if got := string(config.Serialize(&c)); got != tt.want {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 // TestParseBytes_OnlyComments is an edge case: a valid config with no Host blocks.
 func TestParseBytes_OnlyComments(t *testing.T) {
 	raw := `# This file is intentionally empty
@@ -310,7 +335,7 @@ func TestParseBytes_OnlyComments(t *testing.T) {
 	if c.Blocks != nil {
 		t.Errorf("want 0 blocks for comment-only config, got %d", len(c.Blocks))
 	}
-	// Must serialise back identically — no data loss.
+	// Must serialise back identically; no data loss.
 	if got := config.Serialize(&c); !bytes.Equal(got, []byte(raw)) {
 		t.Errorf("comment-only config changed after round-trip:\ngot:\n%s", got)
 	}
@@ -375,9 +400,8 @@ func TestParseBytes_TabSeparators(t *testing.T) {
 		t.Errorf("GetParam(User) = %v, %v; want [git], true", vals, ok)
 	}
 
-	// FindBlock must locate the tab-separated host.
-	if fb := config.FindBlock(&c, "github.com"); fb == nil {
-		t.Error("FindBlock(github.com) = nil for tab-separated Host")
+	if fb := findBlock(&c, "github.com"); fb == nil {
+		t.Error("block github.com not found for tab-separated Host")
 	}
 
 	// Round-trip must remain byte-identical (Raw preserves the tabs).
@@ -416,7 +440,7 @@ func TestParseBytes_WindowsLineEndings(t *testing.T) {
 }
 
 // TestParseBytes_OriginalSnapshot verifies that Config.Original is an
-// independent clone — mutating the source slice must not affect it.
+// independent clone: mutating the source slice must not affect it.
 func TestParseBytes_OriginalSnapshot(t *testing.T) {
 	raw := []byte("Host foo\n    User bar\n")
 	c := config.ParseBytes("fake", raw)
@@ -459,47 +483,95 @@ func TestParseFile_ErrorOnMissingFile(t *testing.T) {
 	}
 }
 
-// ── Reset ────────────────────────────────────────────────────────────────────
+func TestSerialize_MixedEndings(t *testing.T) {
+	t.Run("bare LF blank line in a CRLF file round-trips", func(t *testing.T) {
+		raw := "Host a\r\n  User x\r\n\nHost b\r\n  User y\r\n"
+		c := cfgBytes(t, raw)
+		if got := config.Serialize(&c); string(got) != raw {
+			t.Fatalf("got:  %q\nwant: %q", got, raw)
+		}
+	})
 
-// TestReset_ByteIdentical is a contract test: after any edit, Reset must
-// produce a Config whose Serialize output is byte-for-byte the original.
-// This includes configs with Match blocks — a historically tricky edge case.
-func TestReset_ByteIdentical(t *testing.T) {
-	cases := []struct {
-		name string
-		raw  string
+	t.Run("block added after the final newline of a CRLF file", func(t *testing.T) {
+		c := cfgBytes(t, "Host a\r\n  User x\r\n")
+		config.AddBlock(&c, "b")
+		// The empty token after the final newline becomes a blank line here.
+		want := "Host a\r\n  User x\r\n\r\nHost b\r\n"
+		if got := config.Serialize(&c); string(got) != want {
+			t.Fatalf("got:  %q\nwant: %q", got, want)
+		}
+	})
+
+	t.Run("edited then toggled line in a CRLF file", func(t *testing.T) {
+		c := cfgBytes(t, "Host a\r\n  User x\r\n")
+		blk := &c.Blocks[0]
+		blk.Tokens[1].Value = "y"
+		blk.Tokens[1].Raw = ""
+
+		if !config.ToggleAt(blk, 1) {
+			t.Fatal("ToggleAt refused a parameter")
+		}
+		want := "Host a\r\n    # User y\r\n"
+		if got := config.Serialize(&c); string(got) != want {
+			t.Fatalf("commented out:\ngot:  %q\nwant: %q", got, want)
+		}
+
+		if !config.ToggleAt(blk, 1) {
+			t.Fatal("ToggleAt refused to restore the parameter")
+		}
+		want = "Host a\r\n    User y\r\n"
+		if got := config.Serialize(&c); string(got) != want {
+			t.Fatalf("restored:\ngot:  %q\nwant: %q", got, want)
+		}
+	})
+}
+
+func TestParseBytes_TrailingComment(t *testing.T) {
+	tests := []struct {
+		line, value, comment string
 	}{
-		{
-			name: "simple",
-			raw:  "Host simple\n    User alice\n",
-		},
-		{
-			name: "with_match",
-			raw: `Host normal
-    HostName example.com
-
-Match host *.corp
-    ProxyJump jump.corp
-`,
-		},
-		{
-			name: "only_comments",
-			raw:  "# managed by ssh-vault\n# do not edit manually\n",
-		},
+		{"Port 2222 # web", "2222", " # web"},
+		{"Port=2222\t#web", "2222", "\t#web"},
+		{"User a#b", "a#b", ""},
+		{`IdentityFile "~/.ssh/k #1" # work`, `"~/.ssh/k #1"`, " # work"},
+		{"Port #2222", "", "#2222"},
+		{"ProxyCommand nc %h %p # via bastion", "nc %h %p # via bastion", ""},
+		{"LocalCommand echo # done", "echo # done", ""},
 	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			c := config.ParseBytes("fake", []byte(tc.raw))
-			// Simulate an edit.
-			config.AddBlock(&c, "tmphost")
-			// Reset.
-			config.Reset(&c)
-
-			got := config.Serialize(&c)
-			if !bytes.Equal(got, []byte(tc.raw)) {
-				t.Errorf("after Reset, Serialize differs from original:\ngot:\n%s\nwant:\n%s", got, tc.raw)
+	for _, tt := range tests {
+		t.Run(tt.line, func(t *testing.T) {
+			raw := "Host a # lab hosts\n    " + tt.line + "\n"
+			c := cfgBytes(t, raw)
+			b := findBlock(&c, "a")
+			if b == nil {
+				t.Fatalf("no block a, got %+v", c.Blocks)
+			}
+			tok := b.Tokens[1]
+			if tok.Value != tt.value || tok.Comment != tt.comment {
+				t.Errorf("Value, Comment = %q, %q, want %q, %q", tok.Value, tok.Comment, tt.value, tt.comment)
+			}
+			if got := string(config.Serialize(&c)); got != raw {
+				t.Errorf("round trip changed the file:\n%q\nwant\n%q", got, raw)
 			}
 		})
+	}
+}
+
+func TestEdit_KeepsTrailingComment(t *testing.T) {
+	c := cfgBytes(t, "Host a # lab\n    Port 2222 # web\n")
+	b := findBlock(&c, "a")
+	setParam(b, "Port", "2200")
+	config.RenameHost(b, "b")
+	if got, want := string(config.Serialize(&c)), "Host b # lab\n    Port 2200 # web\n"; got != want {
+		t.Fatalf("after edit:\n%q\nwant\n%q", got, want)
+	}
+
+	for range 2 {
+		if !config.ToggleAt(b, 1) {
+			t.Fatal("toggle failed")
+		}
+	}
+	if tok := b.Tokens[1]; tok.Value != "2200" || tok.Comment != " # web" {
+		t.Errorf("after toggling twice: Value, Comment = %q, %q", tok.Value, tok.Comment)
 	}
 }

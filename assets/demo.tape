@@ -1,184 +1,215 @@
-# keyward full demo: setup, search, metadata, agent, rotation, audit, config,
-# generate, known hosts, backup and restore
+# keyward full demo: setup, audit, key details, metadata, agent, rotation,
+# config, new key, known hosts, backup and restore, themes
 #
 # Precondition:
-#   cd assets && ./demo-setup.sh && go build -o /tmp/dev/keyward ../cmd/keyward
+#   cd assets && ./demo-setup.sh
+#   go build -ldflags "-X main.version=1.2.0" -o /tmp/dev/keyward ../cmd/keyward
 #   HOME=/tmp/dev vhs demo.tape
+#
+# Needs vhs 2+ (it plays the pauses back in real time) and ffmpeg.
 Output demo.gif
 
 Set Shell "bash"
 Set FontSize 20
-Set Width 1720
-Set Height 900
+# 140 columns and up show the details pane next to the lists.
+Set Columns 142
+Set Rows 32
 Set Padding 24
 Set WindowBar Colorful
 Set Theme "Catppuccin Mocha"
-Set TypingSpeed 65ms
+Set TypingSpeed 50ms
 
 # --- hidden: sandbox HOME + truecolor so the gradient renders smoothly ---
+# SSH_AUTH_SOCK is unset first: if this agent fails to start, the demo keys
+# must not end up in yours.
 Hide
-Type `export HOME="/tmp/dev"; export COLORTERM=truecolor; export PS1="$ "; eval "$(ssh-agent -s)" >/dev/null; cd "$HOME"; clear`
+Type `export HOME="/tmp/dev"; export COLORTERM=truecolor; export PS1="$ "; unset SSH_AUTH_SOCK; eval "$(ssh-agent -s)" >/dev/null; cd "$HOME"; clear`
 Enter
-Sleep 1000ms
+Sleep 500ms
 Show
 
 Type "./keyward"
 Enter
-Sleep 2400ms
+Wait+Screen /Create your vault/
+Sleep 700ms
 
 # ── first run: create the encrypted vault ────────────────────────────────
-Type "demo-vault-42"
+Type@30ms "demo-vault-42"
 Enter
-Type "demo-vault-42"
-Sleep 600ms
+Type@30ms "demo-vault-42"
 Enter
-Wait+Screen@10s /SSH Keys/
-Sleep 3200ms
+Sleep 400ms
+Enter
+Wait+Screen /3 keys/
+Sleep 1500ms
 
-# ── search the key list, open the CRITICAL rsa key ───────────────────────
-Type "/"
+# ── browse the keys: the pane on the right follows the cursor ────────────
+Down
 Sleep 600ms
-Type "prod"
-Sleep 1200ms
+Down
+Sleep 1600ms
+
+# ── audit: grade C, open the CRITICAL key from its finding ───────────────
+Tab
+Sleep 2200ms
 Enter
-Sleep 800ms
-Enter
-Sleep 3200ms
+Sleep 1600ms
 
 # ── edit metadata: toggle tags, write a note ─────────────────────────────
 Type "e"
-Sleep 1400ms
+Sleep 500ms
 Right
 Right
 Space
-Sleep 700ms
+Sleep 250ms
 Right
 Space
-Sleep 700ms
+Sleep 250ms
 Down
-Type "legacy deploy key, rotate soon"
+Type@35ms "legacy deploy key"
+Sleep 300ms
+Tab
+Sleep 300ms
+Enter
 Sleep 1000ms
-Ctrl+S
-Sleep 2200ms
 
-# ── load it into the ssh-agent: the result shows above the hints ─────────
+# ── load it into the ssh-agent ───────────────────────────────────────────
 Type "A"
-Wait+Screen@10s /added to ssh-agent/
-Sleep 3200ms
+Wait+Screen /added to ssh-agent/
+Sleep 1400ms
 
 # ── rotate it: a new 4096-bit RSA key with a passphrase ──────────────────
 Type "r"
-Sleep 1400ms
+Sleep 500ms
 Enter
-Sleep 600ms
-Type "rotated-pass"
+Type@30ms "rotated-pass"
 Enter
-Type "rotated-pass"
-Sleep 800ms
+Type@30ms "rotated-pass"
+Enter
+Sleep 500ms
 Enter
 Wait+Screen@30s /key rotated/
-Sleep 3200ms
+Sleep 2000ms
 Escape
-Sleep 1200ms
+Sleep 900ms
 
-# ── audit: the grade went up after the rotation ──────────────────────────
-Tab
-Sleep 3000ms
-Down
-Sleep 1200ms
-Down
-Sleep 1800ms
-
-# ── config: browse, ask to delete a host (cancel), add one, save ─────────
-Tab
-Sleep 1800ms
-Down
-Sleep 700ms
-Down
-Sleep 1000ms
-Enter
-Sleep 1000ms
-Down
-Sleep 800ms
-Escape
-Sleep 800ms
-Type "d"
-Sleep 3200ms
-Escape
-Sleep 1000ms
-
-Type "a"
-Sleep 800ms
-Type "bastion"
+# ── config: filter hosts; a port out of range is refused ─────────────────
+Type "3"
+Sleep 1100ms
+Type "/"
+Type@90ms "sta"
 Sleep 500ms
 Enter
-Sleep 1200ms
+Sleep 300ms
+Enter
+Sleep 300ms
+Down
+Down
+Sleep 300ms
+Type "e"
+Sleep 300ms
+Type "00"
+Enter
+Wait+Screen /port must be/
+Sleep 1800ms
+Backspace 2
+Sleep 200ms
+Enter
+Sleep 500ms
+
+# ── fix what the audit found: host key checking, then agent forwarding ───
+Down
+Sleep 300ms
+Type "e"
+Sleep 200ms
+Backspace 2
+Type "accept-new"
 Enter
 Sleep 900ms
-Type "a"
-Sleep 700ms
-Type "HostName"
+Escape
+Sleep 300ms
+Escape
+Sleep 400ms
+Up
+Sleep 300ms
 Enter
-Type "10.0.0.1"
-Enter
-Sleep 1000ms
-Type "a"
-Sleep 500ms
-Type "User"
-Enter
-Type "ops"
-Enter
-Sleep 1000ms
+Sleep 300ms
+Down 3
+Sleep 300ms
+Type "t"
+Sleep 1100ms
+Escape
+Sleep 400ms
 Type "s"
-Wait+Screen@10s /saved/
-Sleep 3200ms
+Sleep 1000ms
+Type "y"
+Wait+Screen /config saved/
+Sleep 1500ms
 
-# ── generate a new protected ed25519 key ─────────────────────────────────
-Tab
-Sleep 1800ms
-Down
+# ── a new protected ed25519 key ──────────────────────────────────────────
+Type "1"
+Sleep 600ms
+Type "a"
+Sleep 600ms
+Enter
+Ctrl+U
 Type "ci_ed25519"
-Down
-Down
+Enter
+Enter
 Type "ci@deploy"
+Enter
+Type@30ms "s3cret-pass"
+Enter
+Type@30ms "s3cret-pass"
+Enter
+Enter
+Sleep 500ms
+Enter
+Wait+Screen /generated/
+Sleep 1500ms
+
+# ── known hosts: forget one ──────────────────────────────────────────────
+Type "4"
+Sleep 900ms
 Down
-Type "s3cret-pass"
-Down
-Type "s3cret-pass"
+Sleep 300ms
 Down
 Sleep 700ms
-Enter
-Wait+Screen@10s /generated/
-Sleep 3200ms
-
-# ── known hosts: forget one, confirmed at the bottom ─────────────────────
-# generate returns to the Keys screen; Known Hosts is four tabs away.
-Tab
-Sleep 500ms
-Tab
-Sleep 500ms
-Tab
-Sleep 500ms
-Tab
-Sleep 2000ms
-Down
-Sleep 1000ms
-Down
-Sleep 1200ms
 Type "d"
-Sleep 3000ms
-Type "d"
-Wait+Screen@10s /forgot/
-Sleep 3200ms
-
-# ── backup, then restore the selected backup ─────────────────────────────
-Tab
-Sleep 1400ms
-Type "b"
-Wait+Screen@15s /backup saved/
-Sleep 3200ms
-Type "r"
-Sleep 3600ms
+Sleep 1100ms
 Type "y"
-Wait+Screen@15s /restored from/
-Sleep 3200ms
+Wait+Screen /forgot/
+Sleep 1000ms
+
+# ── back up, then restore ────────────────────────────────────────────────
+Type "5"
+Sleep 700ms
+Type "a"
+Wait+Screen /backup saved/
+Sleep 1400ms
+Type "r"
+Sleep 1800ms
+Type "y"
+Wait+Screen /restored from/
+Sleep 1300ms
+
+# ── themes ───────────────────────────────────────────────────────────────
+Type "6"
+Sleep 500ms
+Down 3
+Sleep 400ms
+Right
+Sleep 1300ms
+Left
+Sleep 700ms
+
+# ── the audit again: grade A ─────────────────────────────────────────────
+Type "2"
+Sleep 3500ms
+
+Hide
+Ctrl+C
+Sleep 300ms
+Type "ssh-agent -k"
+Enter
+Sleep 300ms

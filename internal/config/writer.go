@@ -6,19 +6,19 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/gateway-of-last-resort/keyward/internal/fsutil"
 )
 
 // dominantEOL reports which line ending the file uses, for lines that have to be
 // re-rendered because they were edited or newly added.
 //
 // Unchanged lines keep their own bytes (their '\r' lives inside Raw), so this
-// only decides what a rewritten line looks like. Without it, editing a single
-// parameter in a CRLF file wrote that one line with a bare '\n' and left the
-// file mixed, which was reported on Windows 26.07.
+// only decides what a rewritten line looks like.
 func dominantEOL(original []byte) string {
 	crlf := bytes.Count(original, []byte("\r\n"))
 	lf := bytes.Count(original, []byte("\n")) - crlf
@@ -32,13 +32,16 @@ func dominantEOL(original []byte) string {
 // that must follow it. An unchanged token reproduces its original bytes exactly
 // (Raw already holds any '\r'), so it is only ever separated by '\n'.
 func renderToken(t Token, inBlock bool, eol string) (text, ending string) {
-	if t.Raw != "" {
+	if t.fromFile && (t.Raw != "" || t.Type == EMPTY) {
 		return t.Raw, "\n"
 	}
-	if inBlock && t.Type == PARAM {
-		return "    " + t.Key + t.Sep + t.Value, eol
+	if t.Raw != "" {
+		return t.Raw, eol
 	}
-	return t.Key + t.Sep + t.Value, eol
+	if inBlock && t.Type == PARAM {
+		return "    " + t.Key + t.Sep + t.Value + t.Comment, eol
+	}
+	return t.Key + t.Sep + t.Value + t.Comment, eol
 }
 
 // Serialize renders the config back to bytes, preserving original raw lines where unchanged.
@@ -73,7 +76,13 @@ func serializeFile(global []Token, blocks []Block, original []byte) []byte {
 	// string: trimming cannot tell a content '\r' from a CRLF ending. When edits
 	// leave something else last (a block added or moved to the end), that token
 	// takes the ending instead, so the file keeps ending with a newline.
-	keepFinal := !lastEmpty && (len(original) == 0 || bytes.HasSuffix(original, []byte("\n")))
+	endsInNewline := len(original) == 0 || bytes.HasSuffix(original, []byte("\n"))
+	keepFinal := !lastEmpty && endsInNewline
+	// A blank CRLF line that edits left last stands in for the trailing newline
+	// too, but its own '\r' would then end the file without its '\n'.
+	if lastEmpty && endsInNewline && len(lines) > 0 && lines[len(lines)-1].text == "\r" {
+		lines[len(lines)-1].text = ""
+	}
 	var sb strings.Builder
 	for i, l := range lines {
 		sb.WriteString(l.text)
@@ -84,158 +93,68 @@ func serializeFile(global []Token, blocks []Block, original []byte) []byte {
 	return []byte(sb.String())
 }
 
-// WriteAtomic writes data to path via a temp file + rename, then sets permissions to 0600.
-// A symlinked path is written through to its target, so the link survives.
-func WriteAtomic(path string, data []byte) error {
+// historyStamp is the time format in history copy names.
+const historyStamp = "2006-01-02_15-04-05"
 
-	path, err := resolveSymlink(path)
-	if err != nil {
-		return err
-	}
-	dir := filepath.Dir(path)
+// keepHistory is how many history copies are kept per file.
+const keepHistory = 5
 
-	tempFile, err := os.CreateTemp(dir, "temp.*.atom")
-	if err != nil {
-		return err
-	}
-	_, err = tempFile.Write(data)
-	if err != nil {
-		_ = tempFile.Close()
-		_ = os.Remove(tempFile.Name())
-		return err
-	}
+// ErrNoHistoryDir means a save was asked for without a directory for the
+// history copies, which every save writes before it replaces the file.
+var ErrNoHistoryDir = errors.New("no directory for config history copies")
 
-	// fsync the data before the rename so a crash can't leave the config
-	// renamed into place but truncated.
-	if err := tempFile.Sync(); err != nil {
-		_ = tempFile.Close()
-		_ = os.Remove(tempFile.Name())
-		return err
-	}
-	if err := tempFile.Close(); err != nil {
-		_ = os.Remove(tempFile.Name())
-		return err
-	}
-	if err := os.Rename(tempFile.Name(), path); err != nil {
-		_ = os.Remove(tempFile.Name())
-		return err
-	}
-	if err := os.Chmod(path, 0600); err != nil {
-		return err
-	}
-
-	// fsync the directory so the rename itself is durable. Windows has no
-	// directory fsync (Open+Sync returns "Access is denied"), so skip it there.
-	if runtime.GOOS == "windows" {
-		return nil
-	}
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = d.Close() }()
-	return d.Sync()
-}
-
-// resolveSymlink returns the file a symlinked path points to, or path itself.
-// The rename in an atomic write replaces whatever sits at its destination, so
-// writing to the link's own path would swap a dotfiles-managed symlink (stow,
-// chezmoi, home-manager) for a regular file and leave its source untouched.
-func resolveSymlink(path string) (string, error) {
-	fi, err := os.Lstat(path)
-	if err != nil || fi.Mode()&os.ModeSymlink == 0 {
-		return path, nil
-	}
-	return filepath.EvalSymlinks(path)
-}
-
-func backup(path string) error {
-
+// writeHistory copies the current contents of path into historyDir as
+// <name>_<time>.bak, where name is the file's base name. A missing file has
+// nothing to keep.
+func writeHistory(path, historyDir string) error {
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		return nil
 	} else if err != nil {
 		return err
 	}
-
-	backupPath := filepath.Join(filepath.Dir(path), "config.bak")
-	err = WriteAtomic(backupPath, data)
+	if err := os.MkdirAll(historyDir, 0700); err != nil {
+		return err
+	}
+	historyPath, err := fsutil.ReserveName(historyDir, filepath.Base(path)+"_"+time.Now().Format(historyStamp), ".bak")
 	if err != nil {
 		return err
 	}
-
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return err
-	}
-	backupDir := filepath.Join(home, ".keyward", "backups", "config")
-
-	err = os.MkdirAll(backupDir, 0700)
-	if err != nil {
-		return err
-	}
-
-	historyPath, err := reserveName(backupDir, "config_"+time.Now().Format("2006-01-02_15-04-05"), ".bak")
-	if err != nil {
-		return err
-	}
-	if err := WriteAtomic(historyPath, data); err != nil {
+	if err := fsutil.WriteAtomic(historyPath, data, 0600); err != nil {
 		_ = os.Remove(historyPath)
 		return err
 	}
 	return nil
 }
 
-// reserveName creates an empty placeholder at dir/stem+ext, or at stem_01+ext,
-// stem_02+ext, ... if that is taken, and returns its path. History names have
-// one-second resolution, so two saves in the same second used to overwrite the
-// earlier copy. The "_NN" suffix sorts after the bare name, so rotateBackup's
-// name order stays chronological.
-func reserveName(dir, stem, ext string) (string, error) {
-	for i := 0; i < 100; i++ {
-		name := stem + ext
-		if i > 0 {
-			name = fmt.Sprintf("%s_%02d%s", stem, i, ext)
-		}
-		path := filepath.Join(dir, name)
-		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-		if errors.Is(err, os.ErrExist) {
-			continue
-		}
-		if err != nil {
-			return "", err
-		}
-		return path, f.Close()
-	}
-	return "", fmt.Errorf("no free name for %s%s in %s", stem, ext, dir)
+// historyName matches the history copies of the file named name, and only
+// those: a copy of "config" must not be counted with one of "config_work".
+func historyName(name string) *regexp.Regexp {
+	return regexp.MustCompile(`^` + regexp.QuoteMeta(name) + `_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(_\d{2})?\.bak$`)
 }
 
-func rotateBackup(dir string) error {
-
+// pruneHistory keeps the newest keepHistory history copies of the file named
+// name in dir. Names sort by time, the "_NN" suffix after the bare stamp.
+func pruneHistory(dir, name string) error {
 	files, err := os.ReadDir(dir)
 	if err != nil {
 		return err
 	}
-	backups := []string{}
-
-	for _, file := range files {
-		if !file.IsDir() {
-			if strings.HasPrefix(file.Name(), "config_") {
-				backups = append(backups, file.Name())
-			}
+	match := historyName(name)
+	var copies []string
+	for _, f := range files {
+		if !f.IsDir() && match.MatchString(f.Name()) {
+			copies = append(copies, f.Name())
 		}
 	}
-
+	if len(copies) <= keepHistory {
+		return nil
+	}
+	slices.Sort(copies)
 	var errs []error
-	if len(backups) > 5 {
-		slices.Sort(backups)
-		slices.Reverse(backups)
-		toDelete := backups[5:]
-
-		for _, name := range toDelete {
-			if err := os.Remove(filepath.Join(dir, name)); err != nil {
-				errs = append(errs, err)
-			}
+	for _, n := range copies[:len(copies)-keepHistory] {
+		if err := os.Remove(filepath.Join(dir, n)); err != nil {
+			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)
@@ -245,37 +164,56 @@ func rotateBackup(dir string) error {
 // removed. Callers should report it as a warning, not as a failed save.
 var ErrPruneFailed = errors.New("config saved, but old backups could not be removed")
 
-// Save serialises c to disk, creates backups, rotates old backup copies, and clears Modified.
-// Once the file is written the save has happened: a pruning failure after that
-// comes back wrapped in ErrPruneFailed with Modified and Original already updated.
-func Save(c *Config) error {
+// ErrChangedOnDisk means the file no longer holds what was loaded from it:
+// something else wrote it in the meantime, and saving would discard that.
+var ErrChangedOnDisk = errors.New("config changed on disk since it was loaded")
+
+// Save writes c to disk like Overwrite, unless the file was modified since it
+// was loaded, in which case nothing is written and ErrChangedOnDisk is returned.
+func Save(c *Config, historyDir string) error {
+	if current, err := os.ReadFile(c.Path); err == nil && !bytes.Equal(current, c.Original) {
+		return ErrChangedOnDisk
+	}
+	return Overwrite(c, historyDir)
+}
+
+// Overwrite writes c to disk and clears Modified. The previous contents go to
+// <file>.bak next to it and to a history copy in historyDir, of which the
+// newest five are kept. Once the file is written the save has happened: a
+// pruning failure after that comes back wrapped in ErrPruneFailed with
+// Modified and Original already updated.
+func Overwrite(c *Config, historyDir string) error {
 	data := Serialize(c)
-	if err := saveFile(c.Path, data); err != nil {
+	if err := saveFile(c.Path, data, historyDir, true); err != nil {
 		return err
 	}
 	c.Modified = false
 	c.Original = data
 
-	if err := pruneHistory(); err != nil {
+	if err := pruneHistory(historyDir, filepath.Base(c.Path)); err != nil {
 		return fmt.Errorf("%w: %w", ErrPruneFailed, err)
 	}
 	return nil
 }
 
-// saveFile backs up the current contents of path and atomically replaces them
-// with data.
-func saveFile(path string, data []byte) error {
-	if err := backup(path); err != nil {
+// saveFile keeps the current contents of path, then atomically replaces them
+// with data. sibling also leaves a <file>.bak next to it; an included file
+// gets none, because a glob like "Include config.d/*" would read it as config.
+func saveFile(path string, data []byte, historyDir string, sibling bool) error {
+	if historyDir == "" {
+		return ErrNoHistoryDir
+	}
+	if err := writeHistory(path, historyDir); err != nil {
 		return err
 	}
-	return WriteAtomic(path, data)
-}
-
-// pruneHistory keeps only the newest config history copies.
-func pruneHistory() error {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return err
+	if sibling {
+		if old, err := os.ReadFile(path); err == nil {
+			if err := fsutil.WriteAtomic(path+".bak", old, 0600); err != nil {
+				return err
+			}
+		} else if !os.IsNotExist(err) {
+			return err
+		}
 	}
-	return rotateBackup(filepath.Join(home, ".keyward", "backups", "config"))
+	return fsutil.WriteAtomic(path, data, 0600)
 }

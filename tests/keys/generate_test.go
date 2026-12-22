@@ -113,7 +113,7 @@ func TestGenerate_RSA_ExplicitBitSize(t *testing.T) {
 }
 
 // TestGenerate_RSA_DefaultBitSize verifies that BitSize=0 produces a 4096-bit RSA key.
-// This test is intentionally slow (~2 s) — run with -timeout 30s.
+// This test is intentionally slow (~2 s): run with -timeout 30s.
 func TestGenerate_RSA_DefaultBitSize(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping 4096-bit RSA generation in short mode")
@@ -147,6 +147,19 @@ func TestGenerate_RSA_TooSmall(t *testing.T) {
 	_, err := keys.GenerateKeys(dir, opts)
 	if !errors.Is(err, keys.ErrBitSizeTooSmall) {
 		t.Errorf("err = %v, want ErrBitSizeTooSmall", err)
+	}
+}
+
+// Past the cap RSA generation runs for hours and only ctrl+c stops it.
+func TestGenerate_RSA_TooLarge(t *testing.T) {
+	_, err := keys.GenerateKeys(t.TempDir(), keys.GenerateOptions{
+		Algorithm:  keys.AlgorithmRSA,
+		Filename:   "id_rsa",
+		BitSize:    keys.MaxRSABits + 1,
+		Passphrase: []byte("pass"),
+	})
+	if !errors.Is(err, keys.ErrBitSizeTooLarge) {
+		t.Errorf("err = %v, want ErrBitSizeTooLarge", err)
 	}
 }
 
