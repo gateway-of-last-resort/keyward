@@ -191,9 +191,10 @@ var ansiRE = regexp.MustCompile("\x1b\\[[0-9;]*m")
 func stripANSI(s string) string { return ansiRE.ReplaceAllString(s, "") }
 
 // settle runs cmd the way the program would, feeding every message it yields
-// back into m, until nothing has arrived for a short while. Commands that
-// sleep longer (the status fade, spinner ticks once nothing is busy) are left
-// behind, so a test sees the state the user would see right after the action.
+// back into m, until nothing is busy and nothing has arrived for a short while.
+// Commands that sleep longer (the status fade, spinner ticks once nothing is
+// busy) are left behind, so a test sees the state the user would see right after
+// the action.
 func settle(t *testing.T, m Model, cmd tea.Cmd) Model {
 	t.Helper()
 	msgs := make(chan tea.Msg, 64)
@@ -203,12 +204,18 @@ func settle(t *testing.T, m Model, cmd tea.Cmd) Model {
 		}
 		go func() { msgs <- c() }()
 	}
+	if m.spinner.Spinner.FPS == 0 { // a zero spinner ticks without a pause
+		m.spinner = newSpinner()
+	}
 	start(cmd)
 	for steps := 0; steps < 500; steps++ {
 		var msg tea.Msg
 		select {
 		case msg = <-msgs:
 		case <-time.After(150 * time.Millisecond):
+			if m.busy != "" {
+				continue
+			}
 			return m
 		}
 		switch v := msg.(type) {
@@ -275,3 +282,18 @@ func topIs[T screen](t *testing.T, m Model) T {
 
 // hintsOf is the hint line bindings make when nothing has to give way.
 func hintsOf(bs []key.Binding) string { return kit.Hints(bs, nil, 1000) }
+
+// An operation slower than settle's quiet time, a busy disk for one, is waited
+// for, in a model built without the root's spinner too.
+func TestSettle_WaitsForASlowOperation(t *testing.T) {
+	m := Model{active: ScreenKeys, width: 100, height: 30}
+	done := false
+	m = settle(t, m, runBusy("working", func() tea.Msg {
+		time.Sleep(400 * time.Millisecond)
+		done = true
+		return nil
+	}))
+	if m.busy != "" || !done {
+		t.Fatalf("settle returned while the operation was running (busy %q)", m.busy)
+	}
+}
